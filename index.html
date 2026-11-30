@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <!-- Mandatory Persistent Aviation Safety Disclaimer -->
@@ -82,6 +82,7 @@
         <div id="auth-user-bar" class="auth-user-bar hidden">
           <span id="auth-user-email" class="auth-email-chip" title="Signed-in Technician"></span>
           <button type="button" id="auth-sync-btn" class="secondary-btn compact-btn" title="Refresh database from Supabase">Sync</button>
+          <button type="button" id="auth-pwd-btn" class="secondary-btn compact-btn" title="Change your login password">Password</button>
           <button type="button" id="auth-signout-btn" class="secondary-btn compact-btn auth-signout-btn" title="Sign out and wipe local offline cache">Sign Out</button>
         </div>
       </div>
@@ -388,10 +389,40 @@
     </div>
   </div>
 
+  <!-- CHANGE PASSWORD MODAL -->
+  <div id="pwd-modal" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="pwd-modal-title">
+    <div class="auth-card">
+      <div class="auth-card-head">
+        <div>
+          <span class="visual-kicker">ACCOUNT SECURITY</span>
+          <h2 id="pwd-modal-title">Change Password</h2>
+        </div>
+      </div>
+      <p class="auth-subtitle">
+        Replace your temporary password with a personal password (minimum 6 characters).
+      </p>
+      <form id="pwd-change-form" class="auth-form">
+        <label class="auth-field">
+          <span>New Password</span>
+          <input type="password" id="pwd-new-input" class="mono-input" placeholder="Minimum 6 characters" autocomplete="new-password" minlength="6" required />
+        </label>
+        <label class="auth-field">
+          <span>Confirm New Password</span>
+          <input type="password" id="pwd-confirm-input" class="mono-input" placeholder="Re-enter new password" autocomplete="new-password" minlength="6" required />
+        </label>
+        <div id="pwd-error-msg" class="auth-error hidden" role="alert"></div>
+        <div class="pwd-modal-actions">
+          <button type="button" id="pwd-cancel-btn" class="secondary-btn">Cancel</button>
+          <button type="submit" id="pwd-submit-btn" class="primary-btn">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- COPY TOAST -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

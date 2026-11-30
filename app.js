@@ -104,7 +104,16 @@
     authUserBar: document.getElementById("auth-user-bar"),
     authUserEmail: document.getElementById("auth-user-email"),
     authSyncBtn: document.getElementById("auth-sync-btn"),
+    authPwdBtn: document.getElementById("auth-pwd-btn"),
     authSignoutBtn: document.getElementById("auth-signout-btn"),
+
+    pwdModal: document.getElementById("pwd-modal"),
+    pwdChangeForm: document.getElementById("pwd-change-form"),
+    pwdNewInput: document.getElementById("pwd-new-input"),
+    pwdConfirmInput: document.getElementById("pwd-confirm-input"),
+    pwdErrorMsg: document.getElementById("pwd-error-msg"),
+    pwdCancelBtn: document.getElementById("pwd-cancel-btn"),
+    pwdSubmitBtn: document.getElementById("pwd-submit-btn"),
   };
 
   let toastTimer = null;
@@ -2473,6 +2482,74 @@
         el.proceduresDetail.innerHTML = "";
         showAuthGate("");
         showToast("Signed out & cleared device cache");
+      });
+    }
+
+    const closePwdModal = () => {
+      el.pwdModal?.classList.add("hidden");
+      if (el.pwdNewInput) el.pwdNewInput.value = "";
+      if (el.pwdConfirmInput) el.pwdConfirmInput.value = "";
+      el.pwdErrorMsg?.classList.add("hidden");
+    };
+
+    if (el.authPwdBtn) {
+      el.authPwdBtn.addEventListener("click", () => {
+        if (!el.pwdModal) return;
+        el.pwdErrorMsg?.classList.add("hidden");
+        el.pwdModal.classList.remove("hidden");
+        el.pwdNewInput?.focus();
+      });
+    }
+
+    el.pwdCancelBtn?.addEventListener("click", closePwdModal);
+    el.pwdModal?.addEventListener("click", (e) => {
+      if (e.target === el.pwdModal) closePwdModal();
+    });
+
+    if (el.pwdChangeForm) {
+      el.pwdChangeForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const showPwdErr = (msg) => {
+          if (!el.pwdErrorMsg) return;
+          el.pwdErrorMsg.textContent = msg;
+          el.pwdErrorMsg.classList.remove("hidden");
+        };
+
+        if (!navigator.onLine) {
+          showPwdErr("Offline mode: Reconnect to internet to change your password.");
+          return;
+        }
+        const p1 = el.pwdNewInput?.value || "";
+        const p2 = el.pwdConfirmInput?.value || "";
+        if (p1.length < 6) {
+          showPwdErr("Password must be at least 6 characters.");
+          return;
+        }
+        if (p1 !== p2) {
+          showPwdErr("Passwords do not match.");
+          return;
+        }
+
+        const sb = initSupabaseClient();
+        if (!sb) {
+          showPwdErr("Authentication client unavailable.");
+          return;
+        }
+
+        el.pwdSubmitBtn.disabled = true;
+        el.pwdSubmitBtn.textContent = "Updating...";
+        el.pwdErrorMsg?.classList.add("hidden");
+        try {
+          const { error } = await sb.auth.updateUser({ password: p1 });
+          if (error) throw error;
+          closePwdModal();
+          showToast("Password updated successfully");
+        } catch (err) {
+          showPwdErr(err?.message || "Failed to update password.");
+        } finally {
+          el.pwdSubmitBtn.disabled = false;
+          el.pwdSubmitBtn.textContent = "Update Password";
+        }
       });
     }
   }
