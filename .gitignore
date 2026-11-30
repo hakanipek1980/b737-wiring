@@ -1,0 +1,8 @@
+# Proprietary Boeing 737NG / 737MAX & SunExpress data files MUST NEVER be committed to GitHub.
+# They live exclusively in RLS-protected Supabase PostgreSQL (and locally for desktop file:// mode).
+data/core.json
+data/conn/
+data/wiring-db.json
+data/wiring-db.offline.js
+.env
+.env.*
