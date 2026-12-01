@@ -511,20 +511,30 @@
     }
 
     el.autocompleteList.innerHTML = suggestions
-      .map(
-        (s, idx) => `
+      .map((s, idx) => {
+        const acBadge =
+          s.aircraft === "737MAX"
+            ? `<span class="badge badge-violet">737MAX</span>`
+            : s.aircraft === "737NG"
+              ? `<span class="badge badge-cyan">737NG</span>`
+              : s.aircraft
+                ? `<span class="badge badge-neutral">${escapeHtml(s.aircraft)}</span>`
+                : "";
+        return `
           <button type="button" class="ac-item ${idx === state.acHighlightIndex ? "active" : ""}" role="option" data-ac-tab="${escapeHtml(s.tab)}" data-ac-id="${escapeHtml(s.id)}">
             <div class="ac-main">
               <span class="ac-code">${escapeHtml(s.code)}</span>
               <span class="ac-title">${escapeHtml(s.title)}</span>
+              ${s.subline ? `<span class="ac-sub">${escapeHtml(s.subline)}</span>` : ""}
             </div>
             <div class="ac-meta">
+              ${acBadge}
               <span class="badge badge-neutral">${escapeHtml(s.tabLabel)}</span>
               <span class="badge ${s.verified ? "badge-verified" : s.parsed ? "badge-parsed" : "badge-template"}">${s.verified ? "VERIFIED" : s.parsed ? "WDM" : "SCHEMA"}</span>
             </div>
           </button>
-        `
-      )
+        `;
+      })
       .join("");
 
     el.autocompleteList.classList.remove("hidden");
@@ -2772,6 +2782,34 @@
         el.heroInput.value = state.query;
         el.heroClearBtn.classList.toggle("hidden", state.query.length === 0);
         switchTab("connectors");
+      },
+      lookupSwpmConnector: (code) => {
+        const raw = String(code || "").trim().toUpperCase();
+        if (!raw || !Array.isArray(state.db?.connectors)) return [];
+        const short = raw.replace(/^([A-Z]+)0+(\d)/, "$1$2");
+        const hits = state.db.connectors.filter((c) => {
+          const ref = String(c.wdmRef || "").trim().toUpperCase();
+          if (!ref) return false;
+          const refShort = ref.replace(/^([A-Z]+)0+(\d)/, "$1$2");
+          return ref === raw || refShort === short;
+        });
+        return hits.slice(0, 6).map((c) => {
+          const profile = getSeriesProfile(c);
+          const contacts = Array.isArray(c.contacts) && c.contacts.length > 0
+            ? c.contacts
+            : (Array.isArray(profile?.contacts) ? profile.contacts : []);
+          return {
+            id: c.id,
+            wdmRef: c.wdmRef,
+            connectorPn: c.connectorPn,
+            title: c.title,
+            aircraft: c.aircraft,
+            connectorType: c.connectorType,
+            swpmSeriesKey: c.swpmSeriesKey,
+            swpmRef: profile?.swpmRef || c.swpmRef || "",
+            contacts: contacts.slice(0, 8),
+          };
+        });
       },
     });
   }

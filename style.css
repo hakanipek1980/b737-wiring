@@ -3068,3 +3068,302 @@ tr.row-hl td:first-child {
     min-width: 0;
   }
 }
+
+/* WDM Spec Grid, Termination Type (TT) P/N Blocks, Match Pill & Autocomplete Effectivity */
+.spec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.65rem;
+  margin: 0.9rem 0 1.15rem;
+}
+
+.spec-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.28rem;
+  padding: 0.6rem 0.78rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.spec-label {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.wdm-tt-box {
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--amber-soft) 55%, var(--surface-2));
+  border: 1px solid var(--amber-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.wdm-tt-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+
+.wdm-tt-code,
+.wdm-tt-code-sm {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
+  letter-spacing: 0.03em;
+}
+
+.wdm-tt-pn {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.wdm-tt-desc {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.wdm-tt-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  min-width: 135px;
+}
+
+.wdm-tt-cell-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.wdm-tt-cell-desc {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.wdm-var-tt {
+  font-size: 0.72rem;
+  color: var(--amber);
+  margin-top: 0.14rem;
+}
+
+.wdm-variant-row {
+  cursor: pointer;
+}
+
+.wdm-variant-row.active-variant {
+  background: color-mix(in srgb, var(--cyan-soft) 72%, transparent);
+}
+
+.wdm-variant-row.active-variant td:first-child {
+  box-shadow: inset 3px 0 0 var(--cyan);
+}
+
+.wdm-match-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.18rem;
+  text-align: left;
+  max-width: 320px;
+}
+
+.pill-top-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pill-ac {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 0.06rem 0.34rem;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  color: var(--text-secondary);
+}
+
+.pill-ac-ng {
+  background: var(--cyan-soft);
+  border-color: var(--cyan-border);
+  color: var(--cyan);
+}
+
+.pill-ac-max {
+  background: var(--violet-soft);
+  border-color: var(--violet-border);
+  color: var(--violet);
+}
+
+.pill-eff {
+  font-size: 0.71rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 295px;
+}
+
+.ac-sub {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  color: var(--amber);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Resolved Wire Part Number & SWPM 20-00 Specification Panel */
+.wdm-wire-pn-card {
+  margin: 0.9rem 0;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--cyan-soft) 52%, var(--surface-2)), var(--surface-2));
+  border: 1.5px solid var(--cyan-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.wdm-wire-pn-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem 1.25rem;
+}
+
+.wdm-wire-pn-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.28rem;
+  font-size: 0.96rem;
+}
+
+.wdm-wire-pn-spec {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.wdm-wire-pn-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.25rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.wdm-tool-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.wdm-alt-wires {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.wdm-alt-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.wdm-alt-chip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  font-size: 0.76rem;
+}
+
+.wdm-alt-chip.wdm-alt-warn {
+  border-color: var(--crimson-border);
+  background: color-mix(in srgb, var(--crimson-soft) 35%, var(--surface-1));
+}
+
+.wdm-alt-fullpn {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.wdm-ep-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 0.14rem;
+}
+
+.wdm-ep-pn,
+.wdm-ep-loc {
+  font-size: 0.73rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.14rem;
+}
+
+.wdm-tt-exact-item + .wdm-tt-exact-item {
+  margin-top: 0.35rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--amber-border);
+}
+
+.wdm-tt-swpm-tag {
+  font-size: 0.63rem;
+  padding: 0.08rem 0.36rem;
+}
+
+.wdm-tt-sup,
+.wdm-tt-cell-sup {
+  font-family: var(--mono);
+  font-size: 0.71rem;
+  color: var(--emerald);
+  line-height: 1.3;
+}
+
+.wdm-swpm-panel {
+  padding: 0.85rem;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--violet-soft) 28%, var(--surface-1));
+  border: 1px solid var(--violet-border);
+}
+
+.wdm-pn-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}

@@ -7,6 +7,7 @@
   "use strict";
 
   const WDM_CACHE_KEY = "b737-wdm-recent-entities-v1";
+  const WDM_CODES_CACHE_KEY = "b737-wdm-codes-v2";
   const WDM_META_PATH = "./data/wdm-meta.json";
   const MAX_CACHED_ENTITIES = 35;
 
@@ -36,7 +37,8 @@
     selectedId: null,
     selectedRecord: null, // full entity or wire row
     relatedHookup: null, // e.g. CB hookup rows from 0J
-    relatedWireRows: null, // e.g. other rows for same wire or bundle sample
+    relatedWireRows: null, // e.g. other rows for same wire
+    relatedFamilyRows: null, // e.g. sibling wires sharing bundle + FA (family)
     loadingList: false,
     loadingDetail: false,
     lastQuery: "",
@@ -44,7 +46,473 @@
     tableFilter: "",
     entityCache: {}, // id -> full record
     unifiedHits: [], // latest hits for Hero autocomplete
+    codes: {
+      termTypes: {},
+      wireTypes: {},
+      colorCodes: {},
+      stdColors: {},
+      altWires: {},
+      jacketTools: {},
+      stripTools: {},
+      wireOd: {},
+      terminalLugs: {},
+      lugSuppliers: {},
+      source: "",
+    },
   };
+
+  function applyCodesPayload(payload) {
+    if (!payload || typeof payload !== "object") return;
+    wdmState.codes = {
+      termTypes: payload.termTypes || {},
+      wireTypes: payload.wireTypes || {},
+      colorCodes: payload.colorCodes || {},
+      stdColors: payload.stdColors || {},
+      altWires: payload.altWires || {},
+      jacketTools: payload.jacketTools || {},
+      stripTools: payload.stripTools || {},
+      wireOd: payload.wireOd || {},
+      terminalLugs: payload.terminalLugs || {},
+      lugSuppliers: payload.lugSuppliers || {},
+      source: payload.source || "Boeing WDM FM CODES + SWPM 20-00 / 20-30",
+    };
+  }
+
+  function loadCodesCache() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(WDM_CODES_CACHE_KEY) || "null");
+      if (parsed && parsed.termTypes && typeof parsed.termTypes === "object") {
+        applyCodesPayload(parsed);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function refreshWdmCodes() {
+    const sb = bridge?.getSupabase?.();
+    if (!sb || !bridge.isSupabaseReady() || !navigator.onLine) return;
+    try {
+      const { data, error } = await sb
+        .from("app_meta")
+        .select("payload")
+        .eq("key", "wdm_codes")
+        .maybeSingle();
+      if (!error && data?.payload?.termTypes) {
+        applyCodesPayload(data.payload);
+        try {
+          localStorage.setItem(WDM_CODES_CACHE_KEY, JSON.stringify(data.payload));
+        } catch {
+          /* ignore quota */
+        }
+        if (bridge?.getActiveTab?.() === "wdm" && wdmState.selectedRecord) {
+          renderPanel();
+        }
+      }
+    } catch {
+      /* non-fatal; cached codes remain active */
+    }
+  }
+
+  /* ========================================================================
+     BOEING SWPM 20-00-13/14/15/16 & 20-30-11 DETERMINISTIC P/N RESOLVERS
+     ======================================================================== */
+  function normalizeAwg(rawGauge) {
+    const g = String(rawGauge || "").trim().toUpperCase();
+    if (!g || g === "—") return "";
+    if (/^\*([1-4])$/.test(g)) return `${g[1]}/0`; // Boeing WDM Data List *1 -> 1/0
+    if (/^0([1-9])$/.test(g)) return g[1]; // "02" -> "2", "08" -> "8"
+    return g;
+  }
+
+  function awgToRank(awg) {
+    // Higher number = smaller wire (26 > 24 > ... > 2 > 1 > 1/0(0) > 2/0(-1) > 3/0(-2) > 4/0(-3))
+    const a = normalizeAwg(awg);
+    if (!a) return null;
+    const m = a.match(/^([1-4])\/0$/);
+    if (m) return 1 - Number(m[1]);
+    if (/^\d{1,2}$/.test(a)) return Number(a);
+    return null;
+  }
+
+  function awgInRange(awg, rangeStr) {
+    const r = awgToRank(awg);
+    if (r === null) return false;
+    const clean = String(rangeStr || "").trim().toUpperCase();
+    if (!clean) return false;
+    const parts = clean.split(/\s*-\s*/);
+    if (parts.length === 1) {
+      return awgToRank(parts[0]) === r;
+    }
+    const r1 = awgToRank(parts[0]);
+    const r2 = awgToRank(parts[1]);
+    if (r1 === null || r2 === null) return false;
+    return r >= Math.min(r1, r2) && r <= Math.max(r1, r2);
+  }
+
+  function romanToNum(token) {
+    const s = String(token || "").trim().toUpperCase();
+    if (/^\d+$/.test(s)) return Number(s);
+    const map = { I: 1, V: 5, X: 10, L: 50 };
+    if (!/^[IVXL]+$/.test(s)) return null;
+    let total = 0;
+    for (let i = 0; i < s.length; i++) {
+      const cur = map[s[i]];
+      const nxt = map[s[i + 1]] || 0;
+      total += cur < nxt ? -cur : cur;
+    }
+    return total || null;
+  }
+
+  function buildBoeingWirePn(spec, rawGauge, rawColor) {
+    const sp = String(spec || "").trim();
+    if (!sp) return null;
+    const awg = normalizeAwg(rawGauge);
+    // Match Boeing Material Specification: BMS 13-XX Type Y Class Z
+    const m = sp.match(/^BMS\s*13-(\d+)\s+Type\s+([A-Za-z0-9]+)(?:\s+Class\s+([A-Za-z0-9]+))?/i);
+    if (m) {
+      const bmsNum = m[1];
+      const tRaw = m[2];
+      const cRaw = m[3] || "";
+      // Only synthesize exact BMS13-XXTYYCZZGAAA when spec is numeric/roman Type & Class (SWPM 20-00-13 Para 4.A)
+      const tNum = romanToNum(tRaw);
+      const cNum = cRaw ? romanToNum(cRaw) : null;
+      if (tNum !== null && (cNum !== null || !cRaw) && awg) {
+        const tPart = `T${String(tNum).padStart(2, "0")}`;
+        const cPart = cNum !== null ? `C${String(cNum).padStart(2, "0")}` : "";
+        let gPart = "";
+        if (/^[1-4]\/0$/.test(awg)) {
+          gPart = `G${awg}`;
+        } else if (/^\d{1,2}$/.test(awg)) {
+          gPart = `G${String(awg).padStart(3, "0")}`;
+        }
+        if (gPart) {
+          const colCode = String(rawColor || "").trim().toUpperCase();
+          const validNonStdColor = colCode && wdmState.codes.colorCodes[colCode] ? colCode : "";
+          return {
+            fullPn: `BMS13-${bmsNum}${tPart}${cPart}${gPart}${validNonStdColor}`,
+            synthesized: true,
+            bmsBase: `BMS13-${bmsNum}`,
+          };
+        }
+      }
+      return { fullPn: sp, synthesized: false, bmsBase: `BMS13-${bmsNum}` };
+    }
+    // Direct part number (e.g., S280W502-6, 10-60816-16, MIL-C-17/163, etc.)
+    const primaryToken = sp.split(",")[0].trim();
+    return { fullPn: primaryToken, synthesized: false, bmsBase: "" };
+  }
+
+  function resolveWireInfo(rec) {
+    const ty = String(rec.wire_type || "").trim();
+    const awgNorm = normalizeAwg(rec.gauge);
+    const colRaw = String(rec.color || "").trim().toUpperCase();
+    const wt = ty ? (wdmState.codes.wireTypes[ty] || wdmState.codes.wireTypes[ty.toUpperCase()] || null) : null;
+
+    const spec = wt?.spec || "";
+    const pnObj = spec ? buildBoeingWirePn(spec, rec.gauge, colRaw) : null;
+
+    // Color resolution (SWPM 20-00-13 Tables 3 & 4)
+    let colorLabel = "";
+    if (colRaw && wdmState.codes.colorCodes[colRaw]) {
+      colorLabel = `${colRaw} — ${wdmState.codes.colorCodes[colRaw]} (Nonstandard, SWPM 20-00-13 Table 3)`;
+    } else if (pnObj?.bmsBase && wdmState.codes.stdColors[pnObj.bmsBase]) {
+      colorLabel = `Standard: ${wdmState.codes.stdColors[pnObj.bmsBase]}`;
+    } else if (colRaw) {
+      colorLabel = colRaw;
+    }
+
+    // Alternative Wires (SWPM 20-00-14 Table 1)
+    let altWires = [];
+    if (spec) {
+      const up = spec.toUpperCase().replace(/\s+/g, " ");
+      const noClass = up.replace(/\s+CLASS\s+[A-Z0-9]+$/, "");
+      const primary = up.split(",")[0].trim();
+      const baseBms = up.match(/^BMS\s*13-\d+/)?.[0] || "";
+      altWires =
+        wdmState.codes.altWires[up] ||
+        wdmState.codes.altWires[noClass] ||
+        wdmState.codes.altWires[primary] ||
+        (baseBms && wdmState.codes.altWires[baseBms]) ||
+        [];
+    }
+
+    // Wire Stripper & Jacket Removal Tools (SWPM 20-00-15)
+    const jacketTool = ty ? (wdmState.codes.jacketTools[ty] || wdmState.codes.jacketTools[ty.toUpperCase()] || null) : null;
+    const stripEntries = ty ? (wdmState.codes.stripTools[ty] || wdmState.codes.stripTools[ty.toUpperCase()] || []) : [];
+    const matchingStripTools = awgNorm
+      ? stripEntries.filter(([mn, mx]) => awgInRange(awgNorm, `${mn}-${mx}`))
+      : stripEntries;
+
+    // Wire O.D. (SWPM 20-00-16)
+    let wireOd = "";
+    if (spec) {
+      const up = spec.toUpperCase().replace(/\s+/g, " ").replace(/^BMS13-/, "BMS 13-");
+      const noClass = up.replace(/\s+CLASS\s+[A-Z0-9]+$/, "");
+      const baseBms = up.match(/^BMS 13-\d+/)?.[0] || "";
+      const odRows = wdmState.codes.wireOd[noClass] || wdmState.codes.wireOd[baseBms] || [];
+      const hitOd = awgNorm ? odRows.find(([rng]) => awgInRange(awgNorm, rng)) : null;
+      if (hitOd) {
+        wireOd = `${hitOd[1]} in. (AWG ${hitOd[0]})`;
+      } else if (odRows.length > 0 && !awgNorm) {
+        wireOd = odRows.map(([rng, val]) => `AWG ${rng}: ${val}"`).join("; ");
+      }
+    }
+
+    return {
+      ty,
+      awgNorm,
+      wt,
+      spec,
+      fullPn: pnObj?.fullPn || "",
+      synthesized: Boolean(pnObj?.synthesized),
+      colorLabel,
+      altWires,
+      jacketTool,
+      stripTools: matchingStripTools.length > 0 ? matchingStripTools : stripEntries,
+      stripExactMatch: matchingStripTools.length > 0 && Boolean(awgNorm),
+      wireOd,
+    };
+  }
+
+  function lookupTermType(code) {
+    const raw = String(code || "").trim();
+    if (!raw || raw === "—") return null;
+    return wdmState.codes.termTypes[raw] || wdmState.codes.termTypes[raw.toUpperCase()] || null;
+  }
+
+  function extractStudFromDesc(desc) {
+    const d = String(desc || "");
+    const frac = d.match(/\b(1\/4|5\/16|3\/8|1\/2|5\/8|3\/4|7\/8)\s*"?\s*(?:Dual\s+)?Stud/i);
+    if (frac) return frac[1];
+    const hash = d.match(/#(2|4|6|8|10)\s*(?:Dual\s+)?Stud/i);
+    if (hash) return hash[1];
+    return "";
+  }
+
+  function resolveTermTypeFull(code, rawGauge) {
+    const raw = String(code || "").trim();
+    if (!raw || raw === "—") return null;
+    const entry = lookupTermType(raw);
+    if (!entry) return { code: raw, known: false, desc: "", fmPn: "", exactLugs: [], suppliers: [] };
+
+    const fmPn = String(entry.pn || "").trim();
+    const desc = String(entry.desc || "").trim();
+    const awg = normalizeAwg(rawGauge);
+    const stud = extractStudFromDesc(desc);
+    const lugsMap = wdmState.codes.terminalLugs || {};
+    const supMap = wdmState.codes.lugSuppliers || {};
+
+    // Case 1: FM P/N is already a specific BACT12... part number (e.g. BACT12G23, BACT12G102, BACT12AC43)
+    const directMatch = fmPn.match(/^(BACT12(?:AC|AR|E|G|M)[A-Z0-9\-]+)$/);
+    if (directMatch) {
+      const exactPn = directMatch[1];
+      let lugMeta = null;
+      for (const arr of Object.values(lugsMap)) {
+        const hit = arr.find((r) => r.p === exactPn);
+        if (hit) {
+          lugMeta = hit;
+          break;
+        }
+      }
+      return {
+        code: raw,
+        known: true,
+        desc,
+        fmPn,
+        exactLugs: [{
+          pn: exactPn,
+          awg: lugMeta?.a || awg,
+          stud: lugMeta?.s || stud,
+          cau: lugMeta?.c || "",
+          color: lugMeta?.col || "",
+          suppliers: supMap[exactPn] || [],
+        }],
+      };
+    }
+
+    // Case 2: Parametric BACT12 series (e.g. "BACT12M()", "BACT12AR() or AC()", "BACT12E()", "BACT12AC3, 8, 12...")
+    const exactLugs = [];
+    if (awg && stud) {
+      const candidateSeries = [];
+      if (/BACT12M/i.test(fmPn)) candidateSeries.push("BACT12M");
+      if (/BACT12AR/i.test(fmPn) || /\bAR\(\)/i.test(fmPn)) candidateSeries.push("BACT12AR");
+      if (/BACT12AC/i.test(fmPn) || /\bAC\(\)/i.test(fmPn)) candidateSeries.push("BACT12AC");
+      if (/BACT12E/i.test(fmPn)) candidateSeries.push("BACT12E");
+      if (/BACT12G/i.test(fmPn)) candidateSeries.push("BACT12G");
+
+      const seenPn = new Set();
+      for (const ser of candidateSeries) {
+        const arr = lugsMap[ser] || [];
+        for (const r of arr) {
+          if (r.s === stud && awgInRange(awg, r.a) && !seenPn.has(r.p)) {
+            seenPn.add(r.p);
+            exactLugs.push({
+              pn: r.p,
+              series: ser,
+              awg: r.a,
+              stud: r.s,
+              cau: r.c || "",
+              color: r.col || "",
+              suppliers: supMap[r.p] || [],
+            });
+          }
+        }
+      }
+    }
+
+    return {
+      code: raw,
+      known: true,
+      desc,
+      fmPn,
+      exactLugs,
+    };
+  }
+
+  function renderTermTypeBlock(code, rawGauge) {
+    const info = resolveTermTypeFull(code, rawGauge);
+    if (!info) return "";
+    if (!info.known) {
+      return `<div class="wdm-tt-box"><span class="wdm-tt-code">TT: ${esc(info.code)}</span><span class="wdm-tt-desc">Not listed in FM CODES table</span></div>`;
+    }
+    const exact = info.exactLugs || [];
+    if (exact.length > 0) {
+      const itemsHtml = exact
+        .map((lg) => {
+          const metaBits = [];
+          if (lg.color) metaBits.push(`Color: ${lg.color}`);
+          if (lg.cau) metaBits.push(`CAU: ${lg.cau}`);
+          if (lg.suppliers?.length) metaBits.push(`Supplier: ${lg.suppliers.slice(0, 2).join(", ")}`);
+          return `
+            <div class="wdm-tt-exact-item">
+              <div class="wdm-tt-row">
+                <span class="wdm-tt-code">TT: ${esc(info.code)}</span>
+                <span class="wdm-tt-pn">${copyCell(lg.pn)}</span>
+                <span class="badge badge-emerald wdm-tt-swpm-tag">SWPM 20-30-11</span>
+              </div>
+              ${metaBits.length ? `<div class="wdm-tt-sup">${esc(metaBits.join(" • "))}</div>` : ""}
+            </div>
+          `;
+        })
+        .join("");
+      return `
+        <div class="wdm-tt-box" title="Source: ${esc(wdmState.codes.source || "Boeing FM CODES + SWPM 20-30-11")}">
+          ${itemsHtml}
+          ${info.desc ? `<div class="wdm-tt-desc">${esc(info.desc)}${info.fmPn && !exact.some((e) => e.pn === info.fmPn) ? ` (FM Base: ${esc(info.fmPn)})` : ""}</div>` : ""}
+        </div>
+      `;
+    }
+
+    const pn = info.fmPn;
+    const canCopyPn = Boolean(pn && !/^see swpm$/i.test(pn));
+    const pnHtml = pn
+      ? `<span class="wdm-tt-pn">${canCopyPn ? copyCell(pn) : `<code class="mono-val">${esc(pn)}</code>`}</span>`
+      : `<span class="wdm-tt-pn muted">No P/N specified</span>`;
+    return `
+      <div class="wdm-tt-box" title="Source: ${esc(wdmState.codes.source || "Boeing WDM FM CODES")}">
+        <div class="wdm-tt-row">
+          <span class="wdm-tt-code">TT: ${esc(info.code)}</span>
+          ${pnHtml}
+        </div>
+        ${info.desc ? `<div class="wdm-tt-desc">${esc(info.desc)}</div>` : ""}
+      </div>
+    `;
+  }
+
+  function renderTermTypeCell(code, rawGauge) {
+    const info = resolveTermTypeFull(code, rawGauge);
+    if (!info) return `<span class="mono-val">—</span>`;
+    if (!info.known) return `<span class="mono-val">${esc(info.code)}</span>`;
+    const exact = info.exactLugs || [];
+    if (exact.length > 0) {
+      const top = exact[0];
+      const more = exact.length > 1 ? ` (+${exact.length - 1} alt: ${exact.slice(1).map((x) => x.pn).join(", ")})` : "";
+      const supText = top.suppliers?.length ? top.suppliers[0] : "";
+      return `
+        <div class="wdm-tt-cell" title="${esc(`${info.code}: ${info.desc} -> ${exact.map((x) => x.pn).join(" / ")}`)}">
+          <div class="wdm-tt-cell-top">
+            <span class="wdm-tt-code-sm">${esc(info.code)}</span>
+            ${copyCell(top.pn)}
+          </div>
+          ${supText ? `<div class="wdm-tt-cell-sup">${esc(supText)}${esc(more)}</div>` : (more ? `<div class="wdm-tt-cell-sup">${esc(more)}</div>` : "")}
+          ${info.desc ? `<div class="wdm-tt-cell-desc">${esc(info.desc)}</div>` : ""}
+        </div>
+      `;
+    }
+    const pn = info.fmPn;
+    const canCopyPn = Boolean(pn && !/^see swpm$/i.test(pn));
+    return `
+      <div class="wdm-tt-cell" title="${esc(`${info.code}: ${info.desc || ""}${pn ? ` (${pn})` : ""}`)}">
+        <div class="wdm-tt-cell-top">
+          <span class="wdm-tt-code-sm">${esc(info.code)}</span>
+          ${pn ? (canCopyPn ? copyCell(pn) : `<span class="mono-val">${esc(pn)}</span>`) : ""}
+        </div>
+        ${info.desc ? `<div class="wdm-tt-cell-desc">${esc(info.desc)}</div>` : ""}
+      </div>
+    `;
+  }
+
+  function renderSwpmConnectorSummary(code) {
+    const matches = bridge?.lookupSwpmConnector?.(code) || [];
+    if (matches.length === 0) return "";
+    const primary = matches[0];
+    const allPns = matches.map((m) => m.connectorPn).filter(Boolean);
+    const uniqPns = Array.from(new Set(allPns));
+    const contacts = primary.contacts || [];
+    return `
+      <div class="section-block wdm-swpm-panel">
+        <div class="wdm-table-toolbar">
+          <h3 class="section-title">SWPM Ch. 20 Connector &amp; Tooling Summary (${esc(primary.wdmRef || code)})</h3>
+          <button type="button" class="secondary-btn compact-btn" data-jump-swpm="${esc(code)}">Open Full SWPM Sheet &rarr;</button>
+        </div>
+        <div class="spec-grid" style="margin-top:0.4rem;">
+          <div class="spec-item"><span class="spec-label">Connector P/N (${uniqPns.length})</span><div class="wdm-pn-stack">${uniqPns.slice(0, 4).map((pn) => copyCell(pn)).join("")}</div></div>
+          <div class="spec-item"><span class="spec-label">SWPM Series / Ref</span><span class="mono-val">${esc(primary.swpmSeriesKey || "—")}${primary.swpmRef ? ` (${esc(primary.swpmRef)})` : ""}</span></div>
+          ${primary.connectorType ? `<div class="spec-item"><span class="spec-label">Connector Type</span><span>${esc(primary.connectorType)}</span></div>` : ""}
+          ${primary.title ? `<div class="spec-item"><span class="spec-label">SWPM Description</span><span>${esc(primary.title)}</span></div>` : ""}
+        </div>
+        ${
+          contacts.length > 0
+            ? `
+          <div class="table-wrap">
+            <table class="tech-table compact-table">
+              <thead>
+                <tr><th>Contact P/N &amp; AWG</th><th>Crimp Tool &amp; Positioner</th><th>Ins / Rem Tool</th><th>Strip</th></tr>
+              </thead>
+              <tbody>
+                ${contacts
+                  .map(
+                    (c) => `
+                  <tr>
+                    <td>
+                      <div>${copyCell(c.contactPn)}</div>
+                      <div class="wdm-tt-cell-desc">${esc(c.role || "Contact")} &bull; AWG ${esc(c.wireGaugeAwg || "—")}</div>
+                    </td>
+                    <td>
+                      <div>${copyCell(c.crimpToolPn)}</div>
+                      <div class="wdm-tt-cell-desc">Pos: ${esc(c.turretPositionerPn || "—")}${c.selectorSetting ? ` • Sel ${esc(c.selectorSetting)}` : ""}</div>
+                    </td>
+                    <td>${copyCell(c.insRemToolPn)}</td>
+                    <td class="mono-val">${esc(c.stripLength || "—")}</td>
+                  </tr>`
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>`
+            : ""
+        }
+      </div>
+    `;
+  }
+
+  function shortEff(eff, maxLen = 28) {
+    const s = String(eff || "").trim();
+    if (!s) return "";
+    if (s.length <= maxLen) return s;
+    return `${s.slice(0, maxLen - 1)}…`;
+  }
 
   function loadEntityCache() {
     try {
@@ -320,6 +788,7 @@
     wdmState.tableFilter = "";
     wdmState.relatedHookup = null;
     wdmState.relatedWireRows = null;
+    wdmState.relatedFamilyRows = null;
 
     if (hit._localFull) {
       wdmState.selectedRecord = hit._localFull;
@@ -368,29 +837,43 @@
       renderPanel();
       bridge?.syncVisual?.();
 
-      // Fetch sibling rows (other effectivities of same wire + endpoint locations)
+      // Fetch sibling rows (all effectivities / aircraft variants of same wire + endpoint locations)
       const sb = bridge?.getSupabase?.();
       if (sb && bridge.isSupabaseReady() && navigator.onLine && m.bundle && m.wireNo) {
         try {
-          const [sameWireRes, eqLocRes] = await Promise.all([
-            sb
-              .from("wdm_wires")
-              .select("*")
-              .eq("aircraft", hit.aircraft)
-              .eq("bundle", m.bundle)
-              .eq("wire_no", m.wireNo)
-              .limit(25),
+          const acFilter = bridge?.getAircraftFilter?.() || "all";
+          let wireQuery = sb
+            .from("wdm_wires")
+            .select("*")
+            .eq("bundle", m.bundle)
+            .eq("wire_no", m.wireNo);
+          if (acFilter !== "all") {
+            wireQuery = wireQuery.eq("aircraft", acFilter);
+          }
+          const [sameWireRes, eqLocRes, familyRes] = await Promise.all([
+            wireQuery.order("aircraft", { ascending: true }).order("length_ft_in", { ascending: true }).limit(30),
             m.fromEquip || m.toEquip
               ? sb
                   .from("wdm_entities")
-                  .select("code,kind,location,station_num,wl_num,bl_side,bl_num,panel_zone,chart_ref,title")
+                  .select("code,kind,part_number,location,station_num,wl_num,bl_side,bl_num,panel_zone,chart_ref,title")
                   .eq("aircraft", hit.aircraft)
                   .in("code", [m.fromEquip, m.toEquip].filter(Boolean))
-                  .limit(6)
+                  .limit(8)
+              : Promise.resolve({ data: [] }),
+            m.family
+              ? sb
+                  .from("wdm_wires")
+                  .select("id,aircraft,bundle,wire_no,full_wire,gauge,wire_type,family,length_ft_in,from_equip,from_term,from_type,to_equip,to_term,to_type,diagram,effectivity,is_spare")
+                  .eq("aircraft", hit.aircraft)
+                  .eq("bundle", m.bundle)
+                  .eq("family", m.family)
+                  .order("wire_no", { ascending: true })
+                  .limit(30)
               : Promise.resolve({ data: [] }),
           ]);
           if (wdmState.selectedId === hit.id) {
             wdmState.relatedWireRows = sameWireRes.data || [];
+            wdmState.relatedFamilyRows = familyRes.data || [];
             wdmState.selectedRecord._endpointLocs = eqLocRes.data || [];
             renderPanel();
             bridge?.syncVisual?.();
@@ -714,10 +1197,18 @@
       .map((r) => {
         const active = r.id === wdmState.selectedId ? "active" : "";
         const km = KIND_META[r.kind] || { short: "WDM" };
+        const acCls = r.aircraft === "737MAX" ? "pill-ac-max" : r.aircraft === "737NG" ? "pill-ac-ng" : "";
+        const lenStr = r.source_table === "wire" && r.meta?.length ? `Len ${r.meta.length}` : "";
+        const effStr = r.effectivity ? `Eff: ${shortEff(r.effectivity, 24)}` : "";
+        const subMeta = [km.short, lenStr, effStr].filter(Boolean).join(" • ");
+        const fullTip = [r.code, r.aircraft, km.short, lenStr, r.effectivity ? `Effectivity: ${r.effectivity}` : ""].filter(Boolean).join(" | ");
         return `
-          <button type="button" class="match-pill ${active}" data-wdm-select="${esc(r.id)}">
-            <span class="pill-ref">${esc(r.code)}</span>
-            <span class="pill-pn">${esc(km.short)} &bull; ${esc(r.aircraft)}</span>
+          <button type="button" class="match-pill wdm-match-pill ${active}" data-wdm-select="${esc(r.id)}" title="${esc(fullTip)}">
+            <span class="pill-top-row">
+              <span class="pill-ref">${esc(r.code)}</span>
+              <span class="pill-ac ${acCls}">${esc(r.aircraft || "737")}</span>
+            </span>
+            <span class="pill-pn pill-eff">${esc(subMeta)}</span>
           </button>
         `;
       })
@@ -741,12 +1232,94 @@
 
   function renderWireDetail(rec) {
     const siblings = wdmState.relatedWireRows || [];
+    const familyRows = wdmState.relatedFamilyRows || [];
     const isSpare = Boolean(rec.is_spare || rec.kind === "spare_wire");
+    const wireInfo = resolveWireInfo(rec);
+    const epLocs = Array.isArray(rec._endpointLocs) ? rec._endpointLocs : [];
+
+    const findEpInfo = (code) => {
+      if (!code) return null;
+      const matches = epLocs.filter((e) => e.code === code);
+      // Prefer non-hookup entity with title/part_number/location, else hookup
+      return matches.find((e) => e.title || e.part_number) || matches[0] || null;
+    };
+    const renderEndpointMeta = (code) => {
+      const ep = findEpInfo(code);
+      const swpm = /^D\d/i.test(code || "") ? (bridge?.lookupSwpmConnector?.(code) || []) : [];
+      const bits = [];
+      if (ep?.title) bits.push(`<div class="wdm-ep-title">${esc(ep.title)}</div>`);
+      if (ep?.part_number) bits.push(`<div class="wdm-ep-pn">P/N: ${copyCell(ep.part_number)}</div>`);
+      else if (swpm[0]?.connectorPn) bits.push(`<div class="wdm-ep-pn">Conn P/N: ${copyCell(swpm[0].connectorPn)}</div>`);
+      if (ep?.location) bits.push(`<div class="wdm-ep-loc">Loc: <span class="mono-val">${esc(ep.location)}</span></div>`);
+      return bits.join("");
+    };
+
     const fromConnBtn = rec.from_equip && /^D\d/i.test(rec.from_equip)
       ? `<button type="button" class="secondary-btn compact-btn" data-jump-swpm="${esc(rec.from_equip)}">SWPM Tooling: ${esc(rec.from_equip)}</button>`
       : "";
     const toConnBtn = rec.to_equip && /^D\d/i.test(rec.to_equip)
       ? `<button type="button" class="secondary-btn compact-btn" data-jump-swpm="${esc(rec.to_equip)}">SWPM Tooling: ${esc(rec.to_equip)}</button>`
+      : "";
+
+    const displayAwg = wireInfo.awgNorm || rec.gauge || "";
+    const stripToolsHtml =
+      wireInfo.stripTools.length > 0
+        ? wireInfo.stripTools
+            .map(([mn, mx, tool]) => `<span class="wdm-tool-pill">${copyCell(tool)} <span class="muted">(${esc(mn)}–${esc(mx)} AWG)</span></span>`)
+            .join(" ")
+        : `<span class="muted">—</span>`;
+    const jacketToolHtml = wireInfo.jacketTool
+      ? `${copyCell(wireInfo.jacketTool.u)} <span class="muted">Blade:</span> ${copyCell(wireInfo.jacketTool.b)}`
+      : `<span class="muted">—</span>`;
+    const altWiresHtml =
+      wireInfo.altWires.length > 0
+        ? `
+          <div class="wdm-alt-wires">
+            <span class="spec-label">Approved Alternative Wires (SWPM 20-00-14 Table 1)</span>
+            <div class="wdm-alt-list">
+              ${wireInfo.altWires
+                .map((a) => {
+                  const altPn = buildBoeingWirePn(a.alt, rec.gauge, rec.color);
+                  const isOtherModelOnly = a.cond && /747|767|777/i.test(a.cond) && !/737/i.test(a.cond);
+                  return `
+                    <div class="wdm-alt-chip ${isOtherModelOnly ? "wdm-alt-warn" : ""}">
+                      <span class="mono-val"><strong>${esc(a.alt)}</strong></span>
+                      ${altPn?.synthesized ? `<span class="wdm-alt-fullpn">${copyCell(altPn.fullPn)}</span>` : ""}
+                      <span class="muted">(${esc(a.sup)})</span>
+                      ${a.cond ? `<span class="badge ${isOtherModelOnly ? "badge-crimson" : "badge-amber"}">${esc(a.cond)}</span>` : ""}
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>
+          </div>`
+        : "";
+
+    const wireSpecPanelHtml = wireInfo.wt || wireInfo.fullPn
+      ? `
+        <div class="wdm-wire-pn-card">
+          <div class="wdm-wire-pn-head">
+            <div>
+              <span class="spec-label">Resolved Wire Part Number (SWPM 20-00-13${wireInfo.synthesized ? " Para 4.A" : " Table 1"})</span>
+              <div class="wdm-wire-pn-main">
+                ${wireInfo.fullPn ? copyCell(wireInfo.fullPn) : `<span class="mono-val">${esc(wireInfo.spec)}</span>`}
+                ${wireInfo.wt?.cond ? `<span class="badge badge-cyan">${esc(wireInfo.wt.cond)} COND</span>` : ""}
+                ${wireInfo.wt?.notes ? `<span class="badge badge-amber">${esc(wireInfo.wt.notes)}</span>` : ""}
+              </div>
+            </div>
+            <div class="wdm-wire-pn-spec">
+              <span class="spec-label">WTC "${esc(wireInfo.ty)}" Specification</span>
+              <span class="mono-val">${esc(wireInfo.spec || "—")}</span>
+            </div>
+          </div>
+          <div class="wdm-wire-pn-meta">
+            ${wireInfo.colorLabel ? `<div><span class="muted">Color:</span> <strong>${esc(wireInfo.colorLabel)}</strong></div>` : ""}
+            ${wireInfo.wireOd ? `<div><span class="muted">Wire O.D. (20-00-16):</span> <strong class="mono-val">${esc(wireInfo.wireOd)}</strong></div>` : ""}
+            ${wireInfo.stripTools.length > 0 ? `<div><span class="muted">Insulation Stripper (20-00-15):</span> ${stripToolsHtml}</div>` : ""}
+            ${wireInfo.jacketTool ? `<div><span class="muted">Jacket Stripper (20-00-15):</span> ${jacketToolHtml}</div>` : ""}
+          </div>
+          ${altWiresHtml}
+        </div>`
       : "";
 
     return `
@@ -758,6 +1331,7 @@
               ${aircraftBadge(rec.aircraft)}
               <span class="badge badge-parsed">${esc(rec.doc)} REV ${esc(rec.rev)}</span>
               ${rec.separation ? `<span class="badge badge-amber">SEP ${esc(rec.separation)}</span>` : ""}
+              ${rec.family ? `<span class="badge badge-violet">FAMILY ${esc(rec.family)}</span>` : ""}
             </div>
             <h2 class="detail-title mono-val">${esc(rec.full_wire || `${rec.bundle}-${rec.wire_no}`)}</h2>
             <p class="detail-sub">${esc(rec.bundle_desc || `Bundle ${rec.bundle}`)}</p>
@@ -768,22 +1342,25 @@
           </div>
         </div>
 
+        ${wireSpecPanelHtml}
+
         <!-- Visual Signal Routing Path -->
         <div class="wdm-route-banner">
           <div class="wdm-endpoint-box">
             <span class="wdm-ep-tag">FROM</span>
             <div class="wdm-ep-code">${linkToken(rec.from_equip, guessKindForEquip(rec.from_equip))}</div>
+            ${renderEndpointMeta(rec.from_equip)}
             <div class="wdm-ep-meta">
               Term: <strong class="mono-val">${esc(rec.from_term || "—")}</strong>
-              ${rec.from_type ? ` &bull; Type ${esc(rec.from_type)}` : ""}
               ${rec.from_splice ? ` &bull; Splice ${esc(rec.from_splice)}` : ""}
               ${rec.from_bracket ? `<div>Bracket: ${linkToken(rec.from_bracket.split(" ")[0], "disconnect", rec.from_bracket)}</div>` : ""}
             </div>
+            ${renderTermTypeBlock(rec.from_type, rec.gauge)}
           </div>
           <div class="wdm-wire-bridge">
             <div class="wdm-wire-line"></div>
             <div class="wdm-wire-pill mono-val">
-              ${esc(rec.gauge ? `${rec.gauge} AWG` : "SHIELD / SPEC")}
+              ${esc(displayAwg ? `${displayAwg} AWG` : "SHIELD / SPEC")}
               ${rec.wire_type ? ` &bull; TY ${esc(rec.wire_type)}` : ""}
               ${rec.length_ft_in ? ` &bull; ${esc(rec.length_ft_in)} FT-IN` : ""}
             </div>
@@ -791,12 +1368,13 @@
           <div class="wdm-endpoint-box">
             <span class="wdm-ep-tag">TO</span>
             <div class="wdm-ep-code">${linkToken(rec.to_equip, guessKindForEquip(rec.to_equip))}</div>
+            ${renderEndpointMeta(rec.to_equip)}
             <div class="wdm-ep-meta">
               Term: <strong class="mono-val">${esc(rec.to_term || "—")}</strong>
-              ${rec.to_type ? ` &bull; Type ${esc(rec.to_type)}` : ""}
               ${rec.to_splice ? ` &bull; Splice ${esc(rec.to_splice)}` : ""}
               ${rec.to_bracket ? `<div>Bracket: ${linkToken(rec.to_bracket.split(" ")[0], "disconnect", rec.to_bracket)}</div>` : ""}
             </div>
+            ${renderTermTypeBlock(rec.to_type, rec.gauge)}
           </div>
         </div>
 
@@ -804,37 +1382,81 @@
           <div class="spec-item"><span class="spec-label">Wire Number</span>${copyCell(rec.full_wire)}</div>
           <div class="spec-item"><span class="spec-label">Master Bundle</span>${linkToken(rec.bundle, "bundle")}</div>
           <div class="spec-item"><span class="spec-label">Bundle P/N</span>${copyCell(rec.bundle_pn)}</div>
-          <div class="spec-item"><span class="spec-label">Gauge (AWG) / Color</span><span class="mono-val">${esc(rec.gauge || "—")} / ${esc(rec.color || "—")}</span></div>
-          <div class="spec-item"><span class="spec-label">Wire Type / Family</span><span class="mono-val">${esc(rec.wire_type || "—")} / ${esc(rec.family || "—")}</span></div>
+          <div class="spec-item"><span class="spec-label">Gauge (AWG) / Color</span><span class="mono-val">${esc(displayAwg || "—")} / ${esc(rec.color || "Std")}</span></div>
+          <div class="spec-item"><span class="spec-label">Wire Type (TY) / Family (FA)</span><span class="mono-val">${esc(rec.wire_type || "—")} / ${esc(rec.family || "—")}</span></div>
           <div class="spec-item"><span class="spec-label">Length (FT-IN)</span><span class="mono-val">${esc(rec.length_ft_in || "—")}</span></div>
           <div class="spec-item"><span class="spec-label">WDM Diagram</span>${copyCell(rec.diagram)}</div>
-          <div class="spec-item"><span class="spec-label">Effectivity</span><span class="mono-val">${esc(rec.effectivity || "—")}</span></div>
+          <div class="spec-item"><span class="spec-label">Effectivity (${esc(rec.aircraft || "737")})</span><span class="mono-val">${esc(rec.effectivity || "—")}</span></div>
         </div>
+
+        ${
+          familyRows.length > 1
+            ? `
+          <div class="section-block">
+            <h3 class="section-title">Wire Family Group — Bundle ${esc(rec.bundle)} / FA "${esc(rec.family)}" (${familyRows.length} conductors)</h3>
+            <div class="table-wrap">
+              <table class="tech-table compact-table">
+                <thead>
+                  <tr><th>Wire</th><th>AWG / TY</th><th>Len</th><th>From</th><th>To</th><th>Diagram</th><th>Effectivity</th></tr>
+                </thead>
+                <tbody>
+                  ${familyRows
+                    .map((f) => {
+                      const isCur = f.id === rec.id;
+                      return `
+                    <tr class="wdm-variant-row ${isCur ? "active-variant" : ""}">
+                      <td>${linkToken(f.full_wire, "wire")}</td>
+                      <td class="mono-val">${esc(normalizeAwg(f.gauge) || "—")} / ${esc(f.wire_type || "—")}</td>
+                      <td class="mono-val">${esc(f.length_ft_in || "—")}</td>
+                      <td class="mono-val">${esc(f.from_equip || "—")} (${esc(f.from_term || "—")})</td>
+                      <td class="mono-val">${esc(f.to_equip || "—")} (${esc(f.to_term || "—")})</td>
+                      <td class="mono-val">${esc(f.diagram || "—")}</td>
+                      <td class="mono-val">${esc(f.effectivity || "—")}</td>
+                    </tr>`;
+                    })
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>`
+            : ""
+        }
 
         ${
           siblings.length > 1
             ? `
           <div class="section-block">
-            <h3 class="section-title">All Effectivity Variants for ${esc(rec.full_wire)} (${siblings.length})</h3>
+            <h3 class="section-title">All Aircraft &amp; Effectivity Variants for ${esc(rec.full_wire)} (${siblings.length})</h3>
             <div class="table-wrap">
               <table class="tech-table compact-table">
                 <thead>
-                  <tr><th>AWG</th><th>TY</th><th>Len</th><th>From</th><th>To</th><th>Diagram</th><th>Effectivity</th></tr>
+                  <tr><th>Aircraft</th><th>AWG / TY</th><th>Len</th><th>From (Term &amp; TT P/N)</th><th>To (Term &amp; TT P/N)</th><th>Diagram</th><th>Effectivity</th></tr>
                 </thead>
                 <tbody>
                   ${siblings
-                    .map(
-                      (s) => `
-                    <tr>
-                      <td class="mono-val">${esc(s.gauge || "—")}</td>
-                      <td class="mono-val">${esc(s.wire_type || "—")}</td>
-                      <td class="mono-val">${esc(s.length_ft_in || "—")}</td>
-                      <td class="mono-val">${esc(s.from_equip || "—")} (${esc(s.from_term || "—")})</td>
-                      <td class="mono-val">${esc(s.to_equip || "—")} (${esc(s.to_term || "—")})</td>
+                    .map((s) => {
+                      const isCur = s.id === rec.id;
+                      const fInfo = s.from_type ? resolveTermTypeFull(s.from_type, s.gauge) : null;
+                      const tInfo = s.to_type ? resolveTermTypeFull(s.to_type, s.gauge) : null;
+                      const fPn = fInfo?.exactLugs?.[0]?.pn || fInfo?.fmPn || "";
+                      const tPn = tInfo?.exactLugs?.[0]?.pn || tInfo?.fmPn || "";
+                      return `
+                    <tr class="wdm-variant-row ${isCur ? "active-variant" : ""}" data-wdm-select-variant="${esc(s.id)}" title="Click to inspect this ${esc(s.aircraft)} variant">
+                      <td>${aircraftBadge(s.aircraft)}</td>
+                      <td class="mono-val">${esc(normalizeAwg(s.gauge) || "—")} / ${esc(s.wire_type || "—")}</td>
+                      <td class="mono-val"><strong>${esc(s.length_ft_in || "—")}</strong></td>
+                      <td class="mono-val">
+                        <div>${esc(s.from_equip || "—")} (${esc(s.from_term || "—")})</div>
+                        ${s.from_type ? `<div class="wdm-var-tt">TT ${esc(s.from_type)}${fPn ? `: <strong>${esc(fPn)}</strong>` : ""}</div>` : ""}
+                      </td>
+                      <td class="mono-val">
+                        <div>${esc(s.to_equip || "—")} (${esc(s.to_term || "—")})</div>
+                        ${s.to_type ? `<div class="wdm-var-tt">TT ${esc(s.to_type)}${tPn ? `: <strong>${esc(tPn)}</strong>` : ""}</div>` : ""}
+                      </td>
                       <td class="mono-val">${esc(s.diagram || "—")}</td>
                       <td class="mono-val">${esc(s.effectivity || "—")}</td>
-                    </tr>`
-                    )
+                    </tr>`;
+                    })
                     .join("")}
                 </tbody>
               </table>
@@ -1028,6 +1650,8 @@
           ${p.panelDesc ? `<div class="spec-item"><span class="spec-label">Panel Description</span><span>${esc(p.panelDesc)}</span></div>` : ""}
         </div>
 
+        ${canJumpSwpm ? renderSwpmConnectorSummary(rec.code) : ""}
+
         ${bodyHtml}
       </article>
     `;
@@ -1049,7 +1673,7 @@
             <thead>
               <tr>
                 ${showTerm ? "<th>Term / Pin</th>" : ""}
-                <th>Type</th>
+                <th>TT / Part Number</th>
                 <th>Bundle</th>
                 <th>Wire No</th>
                 <th>AWG</th>
@@ -1065,10 +1689,10 @@
                   return `
                   <tr>
                     ${showTerm ? `<td class="mono-val"><strong>${esc(r.term || "—")}</strong></td>` : ""}
-                    <td class="mono-val">${esc(r.type || "—")}</td>
+                    <td>${renderTermTypeCell(r.type, r.gauge)}</td>
                     <td>${linkToken(r.bundle, "bundle")}</td>
                     <td>${r.wireNo ? linkToken(fullW, "wire", r.wireNo) : "—"}</td>
-                    <td class="mono-val">${esc(r.gauge || "—")}</td>
+                    <td class="mono-val">${esc(normalizeAwg(r.gauge) || "—")}</td>
                     <td class="mono-val">${esc(r.diagram || "—")}</td>
                     <td class="mono-val">${esc(r.effectivity || "—")}</td>
                   </tr>`;
@@ -1171,6 +1795,29 @@
         return;
       }
 
+      const varRow = e.target.closest("[data-wdm-select-variant]");
+      if (varRow && !e.target.closest("button")) {
+        const vid = varRow.dataset.wdmSelectVariant;
+        const foundHit = wdmState.results.find((r) => r.id === vid);
+        if (foundHit) {
+          selectResult(foundHit);
+        } else {
+          const sib = (wdmState.relatedWireRows || []).find((s) => s.id === vid);
+          if (sib) {
+            wdmState.selectedId = sib.id;
+            wdmState.selectedRecord = {
+              ...sib,
+              _sourceTable: "wire",
+              kind: sib.is_spare ? "spare_wire" : "wire",
+              _endpointLocs: wdmState.selectedRecord?._endpointLocs || [],
+            };
+            renderPanel();
+            bridge?.syncVisual?.();
+          }
+        }
+        return;
+      }
+
       const xrefBtn = e.target.closest("[data-wdm-jump]");
       if (xrefBtn) {
         const code = xrefBtn.dataset.wdmJump;
@@ -1213,14 +1860,16 @@
     async init(appBridge) {
       bridge = appBridge;
       loadEntityCache();
+      loadCodesCache();
       bindWdmEvents();
       await loadLocalMeta();
-      await refreshStats();
+      await Promise.all([refreshStats(), refreshWdmCodes()]);
       renderSubFilterBar();
     },
 
     onAuthReady() {
       refreshStats();
+      refreshWdmCodes();
       if (bridge?.getActiveTab?.() === "wdm") {
         runSearch(bridge.getQuery() || "", wdmState.subKind, true);
       }
@@ -1266,16 +1915,26 @@
     },
 
     getUnifiedSuggestions() {
-      return wdmState.unifiedHits.slice(0, 6).map((h) => ({
-        tab: "wdm",
-        tabLabel: `WDM ${(KIND_META[h.kind]?.short || "WDM")}`,
-        id: h.id,
-        code: h.code,
-        title: `${h.title || ""}${h.location ? ` · ${h.location}` : ""}`.trim(),
-        verified: false,
-        parsed: true,
-        _wdmHit: h,
-      }));
+      return wdmState.unifiedHits.slice(0, 8).map((h) => {
+        const isWire = h.source_table === "wire";
+        const parts = [];
+        if (isWire && h.meta?.gauge) parts.push(`${h.meta.gauge} AWG`);
+        if (isWire && h.meta?.length) parts.push(`Len ${h.meta.length}`);
+        if (h.effectivity) parts.push(`Eff: ${shortEff(h.effectivity, 36)}`);
+        const subline = parts.join(" · ");
+        return {
+          tab: "wdm",
+          tabLabel: `WDM ${(KIND_META[h.kind]?.short || "WDM")}`,
+          id: h.id,
+          code: h.code,
+          aircraft: h.aircraft || "",
+          title: `${h.title || ""}${h.location ? ` · ${h.location}` : ""}`.trim(),
+          subline,
+          verified: false,
+          parsed: true,
+          _wdmHit: h,
+        };
+      });
     },
 
     async selectFromUnifiedSearch(id) {

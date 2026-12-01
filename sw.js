@@ -1,11 +1,11 @@
 /* B737NG / 737MAX Wiring Reference — Offline Hangar Service Worker (PWA + Supabase) */
-const CACHE_NAME = "b737-wiring-pwa-v14";
+const CACHE_NAME = "b737-wiring-pwa-v16";
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=11",
-  "./wdm-explorer.js?v=1",
-  "./app.js?v=14",
+  "./style.css?v=13",
+  "./wdm-explorer.js?v=3",
+  "./app.js?v=16",
   "./manifest.webmanifest",
   "./assets/icon-192.png",
   "./assets/icon-512.png"
