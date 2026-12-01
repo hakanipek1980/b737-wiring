@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body>
   <!-- Mandatory Persistent Aviation Safety Disclaimer -->
@@ -103,12 +103,12 @@
           <line x1="21" y1="21" x2="16.65" y2="16.65"/>
         </svg>
 
-        <label for="hero-search-input" class="sr-only">Search WDM Equipment No, Connector P/N, Contact, Tooling, Splice, or SWPM Ref</label>
+        <label for="hero-search-input" class="sr-only">Search WDM Equipment No, Wire No, Bundle, TB, Splice, Ground, CB, Disconnect, Connector P/N, or SWPM Ref</label>
         <input
           type="search"
           id="hero-search-input"
           class="hero-search-input"
-          placeholder="Search WDM Equip No (e.g. D1024P, J201), Connector P/N (BACC63BV..., MS3476...), Contact, Crimp Tool, Splice or SWPM..."
+          placeholder="Search Wire (W0141-2107R), TB (TB1302), Splice (SP00748), Ground (GD00811), CB (C01976), Disconnect (AE0303A), Connector (D1024P, BACC63...)..."
           autocomplete="off"
           spellcheck="false"
         />
@@ -133,11 +133,11 @@
           </div>
           <div id="search-scope-hint" class="scope-hint">
             <span class="scope-hint-label">Indexed fields:</span>
-            <span class="scope-tag">WDM Equip No</span>
-            <span class="scope-tag">Connector P/N</span>
-            <span class="scope-tag">Contact / AWG</span>
-            <span class="scope-tag">Crimp &amp; Turret</span>
-            <span class="scope-tag">SWPM Ref</span>
+            <span class="scope-tag">Wire &amp; Bundle</span>
+            <span class="scope-tag">TB / Splice / Ground</span>
+            <span class="scope-tag">CB &amp; Disconnect</span>
+            <span class="scope-tag">Connector &amp; SWPM</span>
+            <span class="scope-tag">Symbols</span>
           </div>
         </div>
 
@@ -162,6 +162,11 @@
         <span class="nav-dot"></span>
         <span>Connectors &amp; Tooling</span>
         <span class="tab-count" id="count-connectors">0</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="wdm">
+        <span class="nav-dot"></span>
+        <span>WDM Explorer</span>
+        <span class="tab-count" id="count-wdm">WDM</span>
       </button>
       <button type="button" class="nav-tab" data-tab="splices">
         <span class="nav-dot"></span>
@@ -201,6 +206,13 @@
         <section id="panel-connectors" class="tab-panel active" aria-label="Connectors and Tooling">
           <div id="connectors-selector" class="match-selector hidden"></div>
           <div id="connectors-detail"></div>
+        </section>
+
+        <!-- Module 1B: WDM Explorer (Wires, Bundles, Spare Wires, TB, Splices, Grounds, Disconnects, CB, Hookups, Symbols) -->
+        <section id="panel-wdm" class="tab-panel" aria-label="WDM Explorer">
+          <div id="wdm-subfilters" class="wdm-subfilters" role="group" aria-label="WDM List Category"></div>
+          <div id="wdm-selector" class="match-selector hidden"></div>
+          <div id="wdm-detail"></div>
         </section>
 
         <!-- Module 2: Splices, Terminals & Grounding -->
@@ -423,6 +435,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script src="app.js?v=13"></script>
+  <script src="wdm-explorer.js?v=1"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

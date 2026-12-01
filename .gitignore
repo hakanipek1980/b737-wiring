@@ -4,5 +4,6 @@ data/core.json
 data/conn/
 data/wiring-db.json
 data/wiring-db.offline.js
+data/wdm-meta.json
 .env
 .env.*

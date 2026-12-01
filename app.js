@@ -473,9 +473,10 @@
     ];
 
     const suggestions = [];
+    const wdmSuggs = window.WdmExplorer?.getUnifiedSuggestions?.() || [];
     for (const t of tabs) {
       const hits = getFilteredRecords(t.key);
-      for (let i = 0; i < Math.min(hits.length, 6); i++) {
+      for (let i = 0; i < Math.min(hits.length, 5); i++) {
         const item = hits[i];
         suggestions.push({
           tab: t.key,
@@ -486,9 +487,13 @@
           verified: Boolean(item.verified),
           parsed: !item.verified && !item.isTemplate,
         });
-        if (suggestions.length >= 10) break;
+        if (suggestions.length >= 6) break;
       }
-      if (suggestions.length >= 10) break;
+      if (suggestions.length >= 6) break;
+    }
+    for (const ws of wdmSuggs) {
+      suggestions.push(ws);
+      if (suggestions.length >= 12) break;
     }
 
     if (suggestions.length === 0) {
@@ -1483,6 +1488,17 @@
   }
 
   function renderVisualPanel(tab, item) {
+    if (tab === "wdm" && window.WdmExplorer) {
+      window.WdmExplorer.renderVisual(
+        el.blueprintStage,
+        el.visualTitle,
+        el.visualFooter,
+        el.visualZoomBtn,
+        el.visualCatTabs,
+        el.visualThumbs
+      );
+      return;
+    }
     if (!item) {
       el.visualTitle.textContent = "No Record Selected";
       el.visualZoomBtn.classList.add("hidden");
@@ -1735,22 +1751,24 @@
 
     const totalMatches = connRecords.length + spliceRecords.length + procRecords.length + decRecords.length;
     const hasQuery = state.query.trim().length > 0;
+    const hasWdmMatches = Boolean(window.WdmExplorer?.hasQueryMatches?.());
 
-    if (hasQuery && totalMatches === 0 && state.activeTab !== "sources") {
+    if (hasQuery && totalMatches === 0 && state.activeTab !== "sources" && state.activeTab !== "wdm") {
       const q = state.query.trim();
+      const wdmJumpBtn = hasWdmMatches
+        ? `<button type="button" class="primary-btn" id="not-found-wdm-btn">View Matching WDM Explorer Records &rarr;</button>`
+        : `<button type="button" class="primary-btn" id="not-found-wdm-btn">Search in WDM Explorer (Wires / TB / CB / Splice) &rarr;</button>`;
       el.globalNotFound.innerHTML = `
         <span class="badge badge-template">ZERO HALLUCINATION GUARD</span>
         <h2>Not found in registered SWPM sources</h2>
         <p>
-          No verified Boeing 737NG/737MAX SWPM, WDM, or tooling record matched <code>${escapeHtml(q)}</code>.
-          Part numbers, contacts, and tooling specifications are never fabricated. Check external manufacturer datasheets below or verify the source manual.
+          No verified Boeing 737NG/737MAX SWPM connector or tooling record matched <code>${escapeHtml(q)}</code>.
+          Try WDM Explorer for Wire List, Terminal Blocks, Splices, Grounds, Circuit Breakers &amp; Disconnects, or check external datasheets below.
         </p>
         <div class="not-found-actions">
-          <a class="primary-btn" href="${buildDatasheetUrl(q)}" target="_blank" rel="noopener noreferrer">
+          ${wdmJumpBtn}
+          <a class="secondary-btn" href="${buildDatasheetUrl(q)}" target="_blank" rel="noopener noreferrer">
             Search Datasheet on Web &#8599;
-          </a>
-          <a class="secondary-btn" href="${buildImageSearchUrl(q)}" target="_blank" rel="noopener noreferrer">
-            Search Pin-Out / Images &#8599;
           </a>
           <button type="button" class="secondary-btn" id="not-found-reset-btn">Clear Search</button>
         </div>
@@ -1800,7 +1818,10 @@
       decoder: activeDec,
     };
 
-    if (state.activeTab !== "sources") {
+    if (state.activeTab === "wdm" && window.WdmExplorer) {
+      window.WdmExplorer.onTabActive();
+      renderVisualPanel("wdm", null);
+    } else if (state.activeTab !== "sources") {
       renderVisualPanel(state.activeTab, activeByTab[state.activeTab]);
     }
   }
@@ -1852,6 +1873,7 @@
         document.querySelectorAll("[data-aircraft]").forEach((b) => b.classList.toggle("active", b === btn));
         renderActiveWorkspace();
         renderAutocomplete();
+        window.WdmExplorer?.onAircraftFilterChange?.();
       });
     });
 
@@ -1870,6 +1892,7 @@
       state.acHighlightIndex = -1;
       renderAutocomplete();
       renderActiveWorkspace();
+      window.WdmExplorer?.onQueryChange?.(state.query);
     });
 
     el.heroInput.addEventListener("keydown", (e) => {
@@ -1901,6 +1924,7 @@
       el.heroClearBtn.classList.add("hidden");
       el.autocompleteList.classList.add("hidden");
       renderActiveWorkspace();
+      window.WdmExplorer?.onQueryChange?.("");
       el.heroInput.focus();
     });
 
@@ -2016,6 +2040,12 @@
         const tab = acItem.dataset.acTab;
         const id = acItem.dataset.acId;
         if (state.query.trim()) saveRecent(state.query);
+        if (tab === "wdm" && window.WdmExplorer) {
+          el.autocompleteList.classList.add("hidden");
+          switchTab("wdm");
+          window.WdmExplorer.selectFromUnifiedSearch(id);
+          return;
+        }
         state.selectedIds[tab] = id;
         state.activeImageIndex = 0;
         state.activeImageCat = "all";
@@ -2070,6 +2100,12 @@
       if (thumbBtn) {
         state.activeImageIndex = Number(thumbBtn.dataset.thumbIdx) || 0;
         renderActiveWorkspace();
+        return;
+      }
+
+      if (e.target.closest("#not-found-wdm-btn")) {
+        switchTab("wdm");
+        window.WdmExplorer?.onQueryChange?.(state.query);
         return;
       }
 
@@ -2319,6 +2355,7 @@
         setDatabase(cachedCore);
         el.dataNotice.classList.add("hidden");
         renderAll();
+        window.WdmExplorer?.onAuthReady?.();
         loadedFromCache = true;
       }
     }
@@ -2352,6 +2389,7 @@
       setDatabase(freshDb);
       el.dataNotice.classList.add("hidden");
       renderAll();
+      window.WdmExplorer?.onAuthReady?.();
       if (forceRefresh) showToast("Synced latest 737 DB from Supabase");
       scheduleOfflineWarmup();
     } catch (err) {
@@ -2705,6 +2743,38 @@
   bindEvents();
   bindAuthEvents();
   bindPinMapEvents();
+  if (window.WdmExplorer) {
+    window.WdmExplorer.init({
+      getSupabase: () => initSupabaseClient(),
+      isSupabaseReady: () => Boolean(state.authUser && state.dataSourceMode === "supabase"),
+      getAircraftFilter: () => state.aircraftFilter,
+      getActiveTab: () => state.activeTab,
+      getQuery: () => state.query,
+      setHeroQuery: (q) => {
+        state.query = q || "";
+        el.heroInput.value = state.query;
+        el.heroClearBtn.classList.toggle("hidden", state.query.length === 0);
+      },
+      switchTab,
+      escapeHtml,
+      copyableCell,
+      showToast,
+      refreshAutocomplete: () => {
+        if (document.activeElement === el.heroInput && state.query.trim()) {
+          renderAutocomplete();
+        }
+      },
+      syncVisual: () => {
+        if (state.activeTab === "wdm") renderVisualPanel("wdm", null);
+      },
+      jumpToConnector: (code) => {
+        state.query = code || "";
+        el.heroInput.value = state.query;
+        el.heroClearBtn.classList.toggle("hidden", state.query.length === 0);
+        switchTab("connectors");
+      },
+    });
+  }
   registerOfflinePwa();
   loadDatabase();
 })();
