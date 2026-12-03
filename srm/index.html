@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>737 SRM Damage Assessment — Sign in</title>
+<style>
+  :root{--bg:#0f1720;--card:#16212d;--line:#2a3a4b;--tx:#e6edf3;--mu:#9fb0c0;--ac:#f2a900;--er:#ff6b6b}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .card{width:min(380px,92vw);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:26px}
+  h1{font-size:18px;margin:0 0 4px}
+  p.sub{margin:0 0 18px;color:var(--mu);font-size:13px}
+  label{display:block;font-size:12px;color:var(--mu);margin:12px 0 4px}
+  input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0c131b;color:var(--tx);font-size:15px}
+  button{width:100%;margin-top:18px;padding:11px;border:0;border-radius:8px;background:var(--ac);color:#111;font-weight:600;font-size:15px;cursor:pointer}
+  button:disabled{opacity:.6;cursor:wait}
+  a{color:var(--ac);font-size:13px;cursor:pointer}
+  .row{margin-top:12px;text-align:right}
+  .msg{margin-top:12px;font-size:13px;min-height:1em}
+  .msg.err{color:var(--er)}
+  .note{margin-top:18px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;color:var(--mu)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>737 SRM Damage Assessment</h1>
+  <p class="sub">SunExpress internal · 737-8 / 737-800</p>
+
+  <form id="fLogin">
+    <label for="em">Email</label>
+    <input id="em" type="email" autocomplete="username" required>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <button id="bLogin" type="submit">Sign in</button>
+    <div class="row"><a id="lForgot">Forgot password?</a></div>
+  </form>
+
+  <form id="fReset" hidden>
+    <label for="em2">Email</label>
+    <input id="em2" type="email" autocomplete="username" required>
+    <button type="submit">Send reset link</button>
+    <div class="row"><a id="lBack">Back to sign in</a></div>
+  </form>
+
+  <form id="fNew" hidden>
+    <label for="pw2">New password</label>
+    <input id="pw2" type="password" autocomplete="new-password" minlength="10" required>
+    <button type="submit">Set password</button>
+  </form>
+
+  <div id="msg" class="msg"></div>
+  <div class="note">Same account as the 737 SWPM tool. For authorised SunExpress personnel only.
+    This tool gives a preliminary indication; the current Boeing SRM and approved data remain the authority.
+    Boeing proprietary — do not copy or distribute.</div>
+</div>
+
+<!-- supabase-js pinned version -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script>
+(function(){
+  'use strict';
+  var URL_ = 'https://aignbcbnbjqfhwemudsz.supabase.co';
+  // Public client key (safe to publish; access is enforced by Auth + Storage policies)
+  var KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFpZ25iY2JuYmpxZmh3ZW11ZHN6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwNTExNDEsImV4cCI6MjExMTYyNzE0MX0.gag3RDw-hNfy_rqlbH_mIqwr0coKwq_99NPeVKPwOkc';
+  var OBJ = URL_ + '/storage/v1/object/authenticated/srm/srm-supabase-upload/';
+  var sb = window.supabase.createClient(URL_, KEY);
+  var $ = function(id){ return document.getElementById(id); };
+  var recovering = false;
+
+  function show(id){ ['fLogin','fReset','fNew'].forEach(function(f){ $(f).hidden = (f !== id); }); }
+  function msg(t, err){ var m = $('msg'); m.textContent = t || ''; m.className = 'msg' + (err ? ' err' : ''); }
+
+  async function authFetch(path){
+    var r = await sb.auth.getSession();
+    var s = r.data && r.data.session;
+    if(!s) throw new Error('signed-out');
+    return fetch(OBJ + path, { headers: { Authorization: 'Bearer ' + s.access_token, apikey: KEY } });
+  }
+
+  async function boot(){
+    msg('Loading…');
+    var res = await authFetch('index.html');
+    if(!res.ok){ msg(res.status === 400 || res.status === 404 ? 'You are signed in but have no access to the SRM tool. Contact the administrator.' : 'Could not load the tool (' + res.status + ').', true); return; }
+    var html = await res.text();
+    var who = (await sb.auth.getUser()).data.user;
+    var email = who ? who.email : '';
+    // figure files are fetched through the authenticated storage path
+    window.SRM_FETCH = function(p){ return authFetch(p); };
+    window.SRM_SIGNOUT = async function(){ await sb.auth.signOut(); location.reload(); };
+    var bar = '<div style="position:fixed;right:8px;bottom:8px;z-index:99999;font:11px system-ui;background:rgba(0,0,0,.55);color:#fff;padding:4px 8px;border-radius:6px">'
+      + email.replace(/[<>&"]/g,'') + ' · <a href="#" style="color:#f2a900" onclick="SRM_SIGNOUT();return false">Sign out</a></div>';
+    html = html.replace('</body>', bar + '</body>');
+    document.open(); document.write(html); document.close();
+  }
+
+  $('fLogin').addEventListener('submit', async function(e){
+    e.preventDefault(); $('bLogin').disabled = true; msg('');
+    var r = await sb.auth.signInWithPassword({ email: $('em').value.trim(), password: $('pw').value });
+    $('bLogin').disabled = false;
+    if(r.error){ msg('Sign-in failed: ' + r.error.message, true); return; }
+    boot().catch(function(){ msg('Could not load the tool.', true); });
+  });
+
+  $('lForgot').onclick = function(){ $('em2').value = $('em').value; show('fReset'); msg(''); };
+  $('lBack').onclick = function(){ show('fLogin'); msg(''); };
+
+  $('fReset').addEventListener('submit', async function(e){
+    e.preventDefault();
+    var r = await sb.auth.resetPasswordForEmail($('em2').value.trim(), { redirectTo: location.origin + location.pathname });
+    msg(r.error ? r.error.message : 'If the address is registered, a reset link has been sent.', !!r.error);
+  });
+
+  $('fNew').addEventListener('submit', async function(e){
+    e.preventDefault();
+    var r = await sb.auth.updateUser({ password: $('pw2').value });
+    if(r.error){ msg(r.error.message, true); return; }
+    recovering = false; history.replaceState(null, '', location.pathname);
+    boot().catch(function(){ msg('Could not load the tool.', true); });
+  });
+
+  sb.auth.onAuthStateChange(function(ev){
+    if(ev === 'PASSWORD_RECOVERY'){ recovering = true; show('fNew'); msg('Choose a new password.'); }
+  });
+
+  // Already signed in (for example through the SWPM tool on the same site): open directly
+  setTimeout(async function(){
+    if(recovering || /type=(recovery|invite)/.test(location.hash)) { if(/type=invite/.test(location.hash)){ show('fNew'); msg('Welcome — choose your password.'); } return; }
+    var r = await sb.auth.getSession();
+    if(r.data && r.data.session) boot().catch(function(){ msg('Could not load the tool.', true); });
+  }, 50);
+})();
+</script>
+</body>
+</html>
