@@ -1541,9 +1541,26 @@
     const allImages = getResolvedImages(tab, item);
     const swpmTag = item.sourceRef?.chapterSection || item.swpmRef || "ATA 20";
 
+    const airframeLocText =
+      tab === "connectors"
+        ? item.location || ""
+        : tab === "splices"
+          ? `${item.torqueOrLimit || ""} ${item.title || ""}`
+          : "";
+    const hasAirframe = Boolean(
+      airframeLocText && window.WdmExplorer?.parseAirframeLocation?.(airframeLocText)
+    );
+    const airframeOpts = hasAirframe
+      ? {
+          code: tab === "connectors" ? item.wdmRef || item.connectorPn : item.partNumber || displayLabel,
+          locationText: airframeLocText,
+          doc: item.sourceRef?.manual || "",
+        }
+      : null;
+
     el.visualTitle.textContent = displayLabel;
 
-    // Build clean category tabs (All | This P/N | Series Ref | Reference | Crimp | Removal / BIN)
+    // Build clean category tabs (All | This P/N | Series Ref | Reference | Crimp | Removal / BIN | Airframe)
     const catCounts = { part: 0, series: 0, connector: 0, crimp: 0, removal: 0 };
     allImages.forEach((im) => {
       catCounts[classifyImageCategory(im)] += 1;
@@ -1551,8 +1568,11 @@
     const activeCatCount = Object.values(catCounts).filter((n) => n > 0).length;
 
     if (el.visualCatTabs) {
-      if (activeCatCount >= 2) {
-        if (state.activeImageCat !== "all" && catCounts[state.activeImageCat] === 0) {
+      const showTabs = allImages.length > 0 && (activeCatCount >= 2 || hasAirframe);
+      if (showTabs) {
+        if (state.activeImageCat === "airframe" && !hasAirframe) {
+          state.activeImageCat = "all";
+        } else if (state.activeImageCat !== "all" && state.activeImageCat !== "airframe" && catCounts[state.activeImageCat] === 0) {
           state.activeImageCat = "all";
         }
         const defs = [
@@ -1563,6 +1583,9 @@
           { key: "crimp", label: `Crimp (${catCounts.crimp})`, count: catCounts.crimp },
           { key: "removal", label: `Removal / BIN (${catCounts.removal})`, count: catCounts.removal },
         ].filter((d) => d.count > 0);
+        if (hasAirframe) {
+          defs.push({ key: "airframe", label: "Airframe", count: 1 });
+        }
         el.visualCatTabs.classList.remove("hidden");
         el.visualCatTabs.innerHTML = defs
           .map(
@@ -1574,6 +1597,22 @@
         state.activeImageCat = "all";
         el.visualCatTabs.classList.add("hidden");
         el.visualCatTabs.innerHTML = "";
+      }
+    }
+
+    // Airframe Locator view: explicit Airframe tab (Connectors) OR automatic fallback when no local photo (Splices/TB/Grounds)
+    if (hasAirframe && (state.activeImageCat === "airframe" || allImages.length === 0)) {
+      if (
+        window.WdmExplorer.renderExternalAirframeLocator(
+          airframeOpts,
+          el.blueprintStage,
+          el.visualTitle,
+          el.visualFooter,
+          el.visualZoomBtn,
+          el.visualThumbs
+        )
+      ) {
+        return;
       }
     }
 

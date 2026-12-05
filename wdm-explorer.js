@@ -1755,6 +1755,111 @@
   }
 
   /* ========================================================================
+     SHARED AIRFRAME COORDINATE PARSER & EXTERNAL LOCATOR (Connectors / Splices)
+     ======================================================================== */
+  const PANEL_ZONE_COORDS = {
+    P1: [198, 224, "L", 18, "WDM 91-02-01 (P1 PANEL)"],
+    P2: [198, 224, "C", 0, "WDM 91-02-02 (P2 PANEL)"],
+    P3: [198, 224, "R", 18, "WDM 91-02-03 (P3 PANEL)"],
+    P5: [214, 260, "C", 0, "WDM 91-02-05 (P5 OVERHEAD)"],
+    P6: [248, 232, "R", 34, "WDM 91-02-06 (P6 CB PANEL)"],
+    P7: [200, 236, "C", 0, "WDM 91-02-07 (P7 GLARESHIELD)"],
+    P8: [222, 206, "C", 0, "WDM 91-02-08 (P8 AFT PEDESTAL)"],
+    P9: [208, 210, "C", 0, "WDM 91-02-09 (P9 FWD PEDESTAL)"],
+    P10: [215, 214, "C", 0, "WDM 91-02-10 (P10 CONTROL STAND)"],
+    P13: [275, 235, "L", 40, "WDM 91-03-13 (P13 PANEL)"],
+    P18: [248, 232, "L", 34, "WDM 91-02-18 (P18 CB PANEL)"],
+    P91: [315, 178, "L", 28, "WDM 91-02-91 (P91 POWER PANEL)"],
+    P92: [315, 178, "R", 28, "WDM 91-02-92 (P92 POWER PANEL)"],
+    E1: [312, 178, "R", 16, "WDM 91-03-01 (E1 RACK)"],
+    E2: [338, 178, "L", 16, "WDM 91-03-02 (E2 RACK)"],
+    E3: [368, 178, "L", 16, "WDM 91-03-03 (E3 RACK)"],
+    E4: [338, 178, "R", 16, "WDM 91-03-04 (E4 RACK)"],
+    E5: [312, 178, "L", 26, "WDM 91-03-05 (E5 RACK)"],
+    E6: [368, 178, "R", 26, "WDM 91-03-06 (E6 RACK)"],
+    E7: [385, 178, "L", 16, "WDM 91-03-07 (E7 RACK)"],
+    E8: [385, 178, "R", 16, "WDM 91-03-08 (E8 RACK)"],
+    J9: [248, 232, "L", 30, "WDM 91-01-03 (J9 PANEL)"],
+  };
+
+  function parseAirframeLocation(rawText) {
+    const text = String(rawText || "").trim();
+    if (!text) return null;
+
+    // 1. Explicit STA / WL / BL coordinate (e.g. "668/167/L025", "NSTA 202/136/L012", "610/143/0")
+    const mSta = text.match(/(?:^|[\s:;@,])(?:([NFW]?STA)\s*)?(\d{2,4}(?:\.\d+)?)\s*\/\s*(\d{2,3}(?:\.\d+)?)\s*\/\s*([LR]?)(\d{1,3}(?:\.\d+)?)/i);
+    if (mSta) {
+      const sta = Number(mSta[2]);
+      const wl = Number(mSta[3]);
+      const blSide = (mSta[4] || "").toUpperCase() || "C";
+      const bl = Number(mSta[5] || 0);
+      if (!Number.isNaN(sta) && sta >= 50 && sta <= 1400) {
+        const prefix = mSta[1] ? `${mSta[1].toUpperCase()} ` : "";
+        const locStr = `${prefix}${mSta[2]}/${mSta[3]}/${mSta[4] ? mSta[4].toUpperCase() : ""}${mSta[5]}`;
+        return {
+          location: locStr,
+          station_num: sta,
+          wl_num: Number.isNaN(wl) ? 210 : wl,
+          bl_side: blSide,
+          bl_num: Number.isNaN(bl) ? 0 : bl,
+          panel_zone: null,
+          chart_ref: "WDM Ch. 91 (STA / WL / BL)",
+        };
+      }
+    }
+
+    // 2. Named Flight Deck Panel / E&E Bay Rack (e.g. "E005-02/ /", "P001-03//", "P18-1", "J009")
+    const mPan = text.match(/\b([EPJ])0*(\d{1,2})(?:-[A-Z0-9]+)?(?=\s*\/|\s|$|[,;:])/i);
+    if (mPan) {
+      const key = `${mPan[1].toUpperCase()}${Number(mPan[2])}`;
+      const info = PANEL_ZONE_COORDS[key];
+      if (info) {
+        const rawTok = text.match(/\b[EPJ]0*\d{1,2}(?:-[A-Z0-9]+)?(?:\s*\/\s*\/)?/i)?.[0] || key;
+        return {
+          location: rawTok.replace(/\s+/g, " ").trim(),
+          station_num: info[0],
+          wl_num: info[1],
+          bl_side: info[2],
+          bl_num: info[3],
+          panel_zone: key,
+          chart_ref: info[4],
+        };
+      }
+    }
+
+    return null;
+  }
+
+  function renderExternalAirframeLocator(opts, stageEl, titleEl, footerEl, zoomBtn, thumbsEl) {
+    const parsed = parseAirframeLocation(opts?.locationText);
+    if (!parsed || !stageEl) return false;
+    if (zoomBtn) zoomBtn.classList.add("hidden");
+    if (thumbsEl) thumbsEl.classList.add("hidden");
+    const rec = {
+      code: opts.code || "EQUIP",
+      location: parsed.location,
+      station_num: parsed.station_num,
+      wl_num: parsed.wl_num,
+      bl_side: parsed.bl_side,
+      bl_num: parsed.bl_num,
+      panel_zone: parsed.panel_zone,
+      chart_ref: parsed.chart_ref,
+    };
+    if (titleEl) titleEl.textContent = `${rec.code} — 737 Airframe Locator`;
+    stageEl.innerHTML = render737LocatorSvg(rec);
+    if (footerEl) {
+      footerEl.innerHTML = `
+        <div class="visual-actions">
+          ${opts.doc ? `<span class="badge badge-parsed">${esc(opts.doc)}</span>` : ""}
+          <span class="badge badge-neutral">${esc(parsed.chart_ref)}</span>
+        </div>
+        <p class="visual-path-hint">Reference locator derived from WDM Sta/WL/BL &amp; Panel coordinates. Always confirm exact access panel in Boeing WDM Chapter 91.</p>
+      `;
+    }
+    return true;
+  }
+
+  /* ========================================================================
      RIGHT VISUAL PANEL INTEGRATION
      ======================================================================== */
   function renderVisual(stageEl, titleEl, footerEl, zoomBtn, catTabs, thumbsEl) {
@@ -1961,5 +2066,7 @@
     },
 
     renderVisual,
+    parseAirframeLocation,
+    renderExternalAirframeLocator,
   };
 })();
