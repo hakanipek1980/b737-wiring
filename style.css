@@ -3617,3 +3617,33 @@ tr.row-hl td:first-child {
   padding-top: 0.6rem;
   border-top: 1px solid var(--border);
 }
+
+.tool-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  margin-top: 0.32rem;
+}
+
+.tool-card-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 5px;
+  border: 1px solid var(--violet-border);
+  background: var(--violet-soft);
+  color: var(--violet);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.tool-card-chip:hover,
+.tool-card-chip:focus-visible {
+  background: color-mix(in srgb, var(--violet) 26%, var(--surface-2));
+  border-color: var(--violet);
+  outline: none;
+}

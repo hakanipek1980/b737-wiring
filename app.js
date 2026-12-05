@@ -986,12 +986,14 @@
                         <span>Turret/Pos: ${copyableCell(c.turretPositionerPn)}</span>
                         ${c.selectorSetting ? `<span>&bull; <span class="mono-val">${escapeHtml(c.selectorSetting)}</span></span>` : ""}
                       </div>
+                      ${renderToolCardChips(`${c.crimpToolPn || ""} ${c.turretPositionerPn || ""}`)}
                     </div>
                   </td>
                   <td>
                     <div class="cell-stack">
                       <div>${copyableCell(c.insRemToolPn)}</div>
                       ${c.insRemToolType ? `<div class="cell-sub">${escapeHtml(c.insRemToolType)}</div>` : ""}
+                      ${renderToolCardChips(c.insRemToolPn || "")}
                     </div>
                   </td>
                   <td><span class="mono-val">${escapeHtml(c.stripLength || "—")}</span></td>
@@ -2091,6 +2093,14 @@
     });
 
     document.addEventListener("click", (e) => {
+      const toolCardBtn = e.target.closest("[data-tool-card]");
+      if (toolCardBtn) {
+        const file = toolCardBtn.dataset.toolCard;
+        const caption = toolCardBtn.dataset.toolCaption || file;
+        openLightbox(resolveImageSrc(file), caption);
+        return;
+      }
+
       const diagBtn = e.target.closest("[data-diagram-code]");
       if (diagBtn) {
         openDiagramModal(diagBtn.dataset.diagramCode, diagBtn.dataset.diagramEquip || "");
@@ -2706,6 +2716,57 @@
         }
       });
     }
+  }
+
+  /* ========================================================================
+     TOOLING HANGAR CARD QUICK-PREVIEW MAP (P/N-Stamped DMC Cards)
+     ======================================================================== */
+  const TOOL_CARD_ENTRIES = [
+    { re: /\b(M81969\/19-06|M81969\/19-07|ST2220-3-13)\b/i, label: "M81969/19-06 (Sz 20)", file: "M81969-19-06_1.png", cap: "M81969/19-06 / ST2220-3-13 (DMC DRK20B / DRK56-20A) — Size 20 Front Release" },
+    { re: /\b(M81969\/19-01|M81969\/19-08|ST2220-3-14)\b/i, label: "M81969/19-01 (Sz 16)", file: "M81969-19-01_1.png", cap: "M81969/19-01 / ST2220-3-14 (DMC DRK16B / DRK56-16A) — Size 16 Front Release" },
+    { re: /\b(M81969\/19-02|M81969\/19-09|ST2220-3-15)\b/i, label: "M81969/19-02 (Sz 12)", file: "M81969-19-02_1.png", cap: "M81969/19-02 / ST2220-3-15 (DMC DRK12B / DRK56-12A) — Size 12 Front Release" },
+    { re: /\bM81969\/14-01\b/i, label: "M81969/14-01 (22D)", file: "M81969-14-01_1.png", cap: "M81969/14-01 — Size 22D Rear Release Plastic (Green/White)" },
+    { re: /\bM81969\/14-02\b/i, label: "M81969/14-02 (20)", file: "M81969-14-02_1.png", cap: "M81969/14-02 — Size 20 Rear Release Plastic (Red/White)" },
+    { re: /\bM81969\/14-03\b/i, label: "M81969/14-03 (16)", file: "M81969-14-03_1.png", cap: "M81969/14-03 — Size 16 Rear Release Plastic (Blue/White)" },
+    { re: /\bM81969\/14-04\b/i, label: "M81969/14-04 (12)", file: "M81969-14-04_1.png", cap: "M81969/14-04 — Size 12 Rear Release Plastic (Yellow/White)" },
+    { re: /\bM81969\/14-11\b/i, label: "M81969/14-11 (20)", file: "M81969-14-11_1.png", cap: "M81969/14-11 — Size 20 MIL-C-83723 Rear Release Plastic (Red/White)" },
+    { re: /\bM81969\/8-01\b/i, label: "M81969/8-01 (DAK95)", file: "M81969-8-01_1.png", cap: "M81969/8-01 (DMC DAK95-22MB) — Size 22D Metal Insertion Tweezer" },
+    { re: /\bM81969\/8-02\b|\/-02\b/i, label: "M81969/8-02 (DRK95)", file: "M81969-8-02_1.png", cap: "M81969/8-02 (DMC DRK95-22MB) — Size 22D Metal Removal Tweezer" },
+    { re: /\bM81969\/8-07\b/i, label: "M81969/8-07 (DAK95)", file: "M81969-8-07_1.png", cap: "M81969/8-07 (DMC DAK95-16B) — Size 16 Metal Insertion Tweezer" },
+    { re: /\bM81969\/8-08\b|\/-08\b/i, label: "M81969/8-08 (DRK95)", file: "M81969-8-08_1.png", cap: "M81969/8-08 (DMC DRK95-16B) — Size 16 Metal Removal Tweezer" },
+    { re: /\bM22520\/1-01\b/i, label: "M22520/1-01 (AF8)", file: "M22520-1-01_1.png", cap: "M22520/1-01 (DMC AF8) — Standard Adjustable Crimp Tool (12–26 AWG)" },
+    { re: /\bM22520\/2-01\b/i, label: "M22520/2-01 (AFM8)", file: "M22520-2-01_1.png", cap: "M22520/2-01 (DMC AFM8) — Miniature Adjustable Crimp Tool (20–32 AWG)" },
+    { re: /\bM22520\/1-02\b/i, label: "M22520/1-02 (TH1A)", file: "M22520-1-02_1.png", cap: "M22520/1-02 (DMC TH1A) — Color-Coded Turret Head" },
+    { re: /\bM22520\/1-04\b/i, label: "M22520/1-04 (TH163)", file: "M22520-1-04_1.png", cap: "M22520/1-04 (DMC TH163) — Color-Coded Turret Head" },
+    { re: /\bM22520\/2-02\b/i, label: "M22520/2-02 (K1S)", file: "M22520-2-02_1.png", cap: "M22520/2-02 (DMC K1S) — Bayonet Positioner" },
+    { re: /\bM22520\/2-06\b/i, label: "M22520/2-06 (K41)", file: "M22520-2-06_1.png", cap: "M22520/2-06 (DMC K41) — Size 22D Socket Positioner" },
+    { re: /\bM22520\/2-09\b/i, label: "M22520/2-09 (K42)", file: "M22520-2-09_1.png", cap: "M22520/2-09 (DMC K42) — Size 22D Pin Positioner" },
+    { re: /\bM22520\/3-1\b|\bG125\b/i, label: "M22520/3-1 (G125)", file: "M22520-3-1_1.png", cap: "M22520/3-1 (DMC G125) — GO / NO-GO Inspection Gage" },
+    { re: /\bM22520\/5-01\b|\bHX4\b/i, label: "M22520/5-01 (HX4)", file: "M22520-5-01_1.png", cap: "M22520/5-01 (DMC HX4) — Open-Frame Hex / Coax Crimp Tool" },
+    { re: /\bK817-1(?:1)?\b/i, label: "K817-1 / -11", file: "K817-1_1.png", cap: "DMC K817-1 / K817-11 — MTC100 / MTCPQ Positioner" },
+    { re: /\bWA22\b/i, label: "WA22", file: "WA22_1.png", cap: "DMC WA22 — Pneumatic Bench Crimp Tool" },
+    { re: /\bWA27F\b/i, label: "WA27F", file: "WA27F_1.png", cap: "DMC WA27F — Pneumatic Bench Crimp Tool" },
+    { re: /\bTG-70\b/i, label: "TG-70", file: "TG-70_1.png", cap: "TG-70 — Connector Strap Wrench" },
+  ];
+
+  function renderToolCardChips(rawText) {
+    const s = String(rawText || "");
+    if (!s) return "";
+    const hits = [];
+    const seen = new Set();
+    for (const ent of TOOL_CARD_ENTRIES) {
+      if (ent.re.test(s) && !seen.has(ent.file)) {
+        seen.add(ent.file);
+        hits.push(ent);
+      }
+    }
+    if (hits.length === 0) return "";
+    return `<div class="tool-card-chips">${hits
+      .map(
+        (h) =>
+          `<button type="button" class="tool-card-chip" data-tool-card="${escapeHtml(h.file)}" data-tool-caption="${escapeHtml(h.cap)}" title="View P/N-stamped Hangar Card (${escapeHtml(h.cap)})">&#128247; ${escapeHtml(h.label)}</button>`
+      )
+      .join("")}</div>`;
   }
 
   /* ========================================================================
