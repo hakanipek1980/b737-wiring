@@ -2234,6 +2234,27 @@
     });
   }
 
+  async function clearBucketCache() {
+    const idb = await openSecureCacheDb();
+    if (!idb) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(["buckets"], "readwrite");
+        tx.objectStore("buckets").clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  function getDbVersionTag(db) {
+    const m = db?.meta || {};
+    const diagCount = Object.keys(db?.diagramIndex?.diagrams || {}).length;
+    return `${m.lastUpdated || "0"}:${m.stats?.totalConnectors || (db?.connectors?.length || 0)}:${diagCount}`;
+  }
+
   async function clearSecureCache() {
     const idb = await openSecureCacheDb();
     if (!idb) return;
@@ -2397,10 +2418,12 @@
 
     const cacheKey = `core:${user.id}`;
     let loadedFromCache = false;
+    let prevVersionTag = null;
 
     if (!forceRefresh) {
       const cachedCore = await idbGet("core", cacheKey);
       if (cachedCore && Array.isArray(cachedCore.connectors) && cachedCore.connectors.length > 0) {
+        prevVersionTag = getDbVersionTag(cachedCore);
         setDatabase(cachedCore);
         el.dataNotice.classList.add("hidden");
         renderAll();
@@ -2434,12 +2457,16 @@
         el.dataNotice.classList.remove("hidden");
         return;
       }
+      const newVersionTag = getDbVersionTag(freshDb);
+      if (forceRefresh || (prevVersionTag && prevVersionTag !== newVersionTag)) {
+        await clearBucketCache();
+      }
       await idbPut("core", cacheKey, freshDb);
       setDatabase(freshDb);
       el.dataNotice.classList.add("hidden");
       renderAll();
       window.WdmExplorer?.onAuthReady?.();
-      if (forceRefresh) showToast("Synced latest 737 DB from Supabase");
+      if (forceRefresh) showToast("Synced latest 737 DB & cleared stale detail cache");
       scheduleOfflineWarmup();
     } catch (err) {
       if (!loadedFromCache) {
@@ -2886,7 +2913,8 @@
   }
 
   async function fetchSupabaseBucketDetail(bucketNum) {
-    const cacheKey = `b:${state.authUser?.id || "u"}:${bucketNum}`;
+    const ver = getDbVersionTag(state.db);
+    const cacheKey = `b:${state.authUser?.id || "u"}:${ver}:${bucketNum}`;
     const cached = await idbGet("buckets", cacheKey);
     if (cached && typeof cached === "object") return cached;
 
