@@ -2747,6 +2747,7 @@
     { re: /\bWA22\b/i, label: "WA22", file: "WA22_1.png", cap: "DMC WA22 — Pneumatic Bench Crimp Tool" },
     { re: /\bWA27F\b/i, label: "WA27F", file: "WA27F_1.png", cap: "DMC WA27F — Pneumatic Bench Crimp Tool" },
     { re: /\bTG-70\b/i, label: "TG-70", file: "TG-70_1.png", cap: "TG-70 — Connector Strap Wrench" },
+    { re: /\b1738894-1\b/i, label: "1738894-1 (ARINC)", file: "1738894-1_1.png", cap: "TE / AMP 1738894-1 — ARINC 600 Contact Insertion / Removal Tool" },
   ];
 
   function renderToolCardChips(rawText) {
