@@ -2,6 +2,7 @@
   "use strict";
 
   const CORE_PATH = "./data/core.json";
+  const DIAGRAM_INDEX_PATH = "./data/diagram-index.json";
   const OFFLINE_BUNDLE_PATH = "./data/wiring-db.offline.js";
   const SUPABASE_URL = "https://aignbcbnbjqfhwemudsz.supabase.co";
   const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_WGuLSa_iz9eJCGRXxnY7xw_WR4KVQ6F";
@@ -17,6 +18,7 @@
 
   const state = {
     db: null,
+    diagramIndex: null,
     authUser: null,
     dataSourceMode: "unknown", // "supabase" | "local"
     activeTab: "connectors",
@@ -93,6 +95,12 @@
     lightboxZoomReadout: document.getElementById("lightbox-zoom-readout"),
     lightboxImg: document.getElementById("lightbox-img"),
     lightboxClose: document.getElementById("lightbox-close"),
+    diagramModal: document.getElementById("diagram-modal"),
+    diagModalKicker: document.getElementById("diag-modal-kicker"),
+    diagModalTitle: document.getElementById("diag-modal-title"),
+    diagModalSubtitle: document.getElementById("diag-modal-subtitle"),
+    diagModalBody: document.getElementById("diag-modal-body"),
+    diagModalClose: document.getElementById("diag-modal-close"),
     toast: document.getElementById("toast"),
 
     authGate: document.getElementById("auth-gate"),
@@ -707,7 +715,7 @@
                 <div><span class="pm-k">Wire</span>${r.unused ? `<span class="mono-val">${escapeHtml(r.wire)}</span>` : copyableCell(r.wire)}</div>
                 <div><span class="pm-k">Bundle</span><span class="mono-val">${escapeHtml(r.bundle)}</span></div>
                 <div><span class="pm-k">AWG</span><span class="mono-val">${escapeHtml(r.awg)}</span></div>
-                <div><span class="pm-k">Diagram</span><span class="mono-val">${escapeHtml(r.diagram)}</span></div>
+                <div><span class="pm-k">Diagram</span>${renderDiagramBadge(r.diagram, { equip: item.wdmRef })}</div>
                 <div><span class="pm-k">A/C</span><span class="mono-val">${escapeHtml(r.ac || "—")}${r.doc ? ` &middot; ${escapeHtml(r.doc)}` : ""}</span></div>
                 <div class="pm-eff"><span class="pm-k">Effectivity</span><span class="mono-val">${escapeHtml(r.eff)}</span></div>
               </div>
@@ -1053,7 +1061,7 @@
                         <td><span class="mono-val">${escapeHtml(p.bundle)}</span></td>
                         <td>${p.unused ? `<span class="mono-val">${escapeHtml(p.wire)}</span>` : copyableCell(p.wire)}</td>
                         <td><span class="mono-val">${escapeHtml(p.awg)}</span></td>
-                        <td><span class="mono-val">${escapeHtml(p.diagram)}</span></td>
+                        <td>${renderDiagramBadge(p.diagram, { equip: item.wdmRef })}</td>
                         <td><span class="mono-val">${escapeHtml(p.ac || "—")}</span></td>
                         <td><span class="mono-val" style="font-size:0.75rem;">${escapeHtml(p.eff)}</span></td>
                       </tr>
@@ -1113,6 +1121,8 @@
         </div>
 
         ${renderPinMap(item)}
+
+        ${renderSchematicLocatorCard(item.wdmRef, item.schematicRefs)}
 
         ${accessoriesHtml ? `<h4 class="section-label">Backshell / Clamp Accessories (WDM Equipment List)</h4>${accessoriesHtml}` : ""}
 
@@ -1202,12 +1212,14 @@
             <tbody>
               <tr><th>Equipment / Part No</th><td>${copyableCell(item.partNumber)}</td></tr>
               <tr><th>Wire Range (AWG)</th><td><span class="mono-val">${escapeHtml(item.wireRangeAwg || "—")}</span></td></tr>
-              <tr><th>WDM System Diagrams</th><td><span class="mono-val">${escapeHtml(item.dieOrLocator || "—")}</span></td></tr>
+              <tr><th>WDM System Diagrams</th><td>${renderDiagramBadgesFromText(item.dieOrLocator, { equip: item.partNumber })}</td></tr>
               <tr><th>Location &amp; Effectivity</th><td><span class="mono-val">${escapeHtml(item.torqueOrLimit || "—")}</span></td></tr>
               <tr><th>Crimp / SWPM Procedure</th><td><span class="mono-val">${escapeHtml(item.crimpToolPn || "—")}</span> &bull; ${escapeHtml(item.stripLength || "—")}</td></tr>
             </tbody>
           </table>
         </div>
+
+        ${renderSchematicLocatorCard(item.partNumber, item.schematicRefs)}
 
         ${item.notes ? `<div class="note-box"><strong>Connected Wires / Notes:</strong> ${escapeHtml(item.notes)}</div>` : ""}
 
@@ -1945,6 +1957,7 @@
         el.heroInput.select();
       } else if (e.key === "Escape") {
         closeLightbox();
+        closeDiagramModal();
         el.autocompleteList.classList.add("hidden");
       }
     });
@@ -2039,6 +2052,30 @@
     });
 
     document.addEventListener("click", (e) => {
+      const diagBtn = e.target.closest("[data-diagram-code]");
+      if (diagBtn) {
+        openDiagramModal(diagBtn.dataset.diagramCode, diagBtn.dataset.diagramEquip || "");
+        return;
+      }
+
+      const schToggle = e.target.closest("[data-schematic-toggle]");
+      if (schToggle) {
+        const card = schToggle.closest(".schematic-locator-card");
+        if (card) {
+          const hiddenRows = card.querySelectorAll(".schematic-ref-row.is-extra");
+          const expanded = schToggle.dataset.expanded === "1";
+          hiddenRows.forEach((r) => r.classList.toggle("hidden", expanded));
+          schToggle.dataset.expanded = expanded ? "0" : "1";
+          schToggle.textContent = expanded ? schToggle.dataset.labelMore : "Show fewer";
+        }
+        return;
+      }
+
+      if (e.target.closest("#diag-modal-close") || e.target === el.diagramModal) {
+        closeDiagramModal();
+        return;
+      }
+
       const copyBtn = e.target.closest("[data-copy]");
       if (copyBtn) {
         copyText(copyBtn.dataset.copy, copyBtn);
@@ -2286,8 +2323,9 @@
 
   async function fetchCoreFromSupabase() {
     const sb = initSupabaseClient();
-    const [metaRes, swpmRes, fleetRes, procRes, decRes, splicesRows, connRows] = await Promise.all([
+    const [metaRes, diagRes, swpmRes, fleetRes, procRes, decRes, splicesRows, connRows] = await Promise.all([
       sb.from("app_meta").select("payload").eq("key", "main").maybeSingle(),
+      sb.from("app_meta").select("payload").eq("key", "diagram_index").maybeSingle(),
       sb.from("swpm_series").select("series_key,payload"),
       sb.from("fleet_effectivity").select("payload").order("id", { ascending: true }),
       sb.from("swpm_procedures").select("payload").order("id", { ascending: true }),
@@ -2325,6 +2363,7 @@
 
     return {
       meta: metaRes.data?.payload || { appName: "B737NG / 737MAX Wiring & SWPM Reference" },
+      diagramIndex: diagRes?.data?.payload || null,
       swpmSeriesMap,
       fleetEffectivity: (fleetRes.data || []).map((r) => r.payload),
       splicesAndTerminals: (splicesRows || []).map((r) => r.payload),
@@ -2439,6 +2478,7 @@
           setDatabase(await res.json());
           el.dataNotice.classList.add("hidden");
           renderAll();
+          loadLocalDiagramIndex();
           scheduleOfflineWarmup();
           return;
         }
@@ -2603,12 +2643,234 @@
   }
 
   /* ========================================================================
+     LIGHTWEIGHT WDM / SSM DIAGRAM & PAGE LOCATOR INDEX
+     ======================================================================== */
+  const RX_DIAG_CODE = /\b\d{2}-\d{2}-\d{2}\b/g;
+
+  function setDiagramIndex(payload) {
+    if (payload && payload.diagrams && typeof payload.diagrams === "object") {
+      state.diagramIndex = payload;
+    }
+  }
+
+  async function loadLocalDiagramIndex() {
+    if (state.diagramIndex) return state.diagramIndex;
+    try {
+      const res = await fetch(DIAGRAM_INDEX_PATH);
+      if (!res.ok) return null;
+      const data = await res.json();
+      setDiagramIndex(data);
+      if (state.db) renderActiveWorkspace();
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  function getDiagramEntry(code) {
+    const clean = String(code || "").trim();
+    if (!clean || !state.diagramIndex?.diagrams) return null;
+    return state.diagramIndex.diagrams[clean] || null;
+  }
+
+  function renderDiagramBadge(code, opts = {}) {
+    const raw = String(code || "").trim();
+    if (!raw || raw === "—") return `<span class="mono-val">—</span>`;
+    if (!/^\d{2}-\d{2}-\d{2}$/.test(raw)) return `<span class="mono-val">${escapeHtml(raw)}</span>`;
+    const entry = getDiagramEntry(raw);
+    const title = entry?.title || "";
+    const tooltip = title
+      ? `${raw} — ${title} (click for WDM/SSM pages)`
+      : `${raw} — Click for WDM / SSM page locator`;
+    const equipAttr = opts.equip ? ` data-diagram-equip="${escapeHtml(opts.equip)}"` : "";
+    const inlineTitle = opts.showTitle && title ? `<span class="diag-pill-meta">${escapeHtml(title)}</span>` : "";
+    return `<button type="button" class="diag-pill" data-diagram-code="${escapeHtml(raw)}"${equipAttr} title="${escapeHtml(tooltip)}"><span>${escapeHtml(raw)}</span>${inlineTitle}</button>`;
+  }
+
+  function renderDiagramBadgesFromText(text, opts = {}) {
+    const raw = String(text || "").trim();
+    if (!raw || raw === "—") return `<span class="mono-val">—</span>`;
+    const matches = Array.from(new Set(raw.match(RX_DIAG_CODE) || []));
+    if (matches.length === 0) return `<span class="mono-val">${escapeHtml(raw)}</span>`;
+    return `<span class="diag-pill-group">${matches.map((code) => renderDiagramBadge(code, opts)).join("")}</span>`;
+  }
+
+  function collectActiveEquipRefs(equipCode) {
+    const code = String(equipCode || "").trim().toUpperCase();
+    if (!code || !state.db) return [];
+    const activeConn = state.selectedIds.connectors ? state.connById?.get(state.selectedIds.connectors) : null;
+    if (activeConn && String(activeConn.wdmRef || "").toUpperCase() === code && Array.isArray(activeConn.schematicRefs)) {
+      return activeConn.schematicRefs;
+    }
+    const activeSplice = (state.db.splicesAndTerminals || []).find(
+      (s) => s.id === state.selectedIds.splices && String(s.partNumber || "").toUpperCase() === code
+    );
+    if (activeSplice && Array.isArray(activeSplice.schematicRefs)) return activeSplice.schematicRefs;
+    return [];
+  }
+
+  function renderSchematicLocatorCard(equipCode, schematicRefs) {
+    if (!Array.isArray(schematicRefs) || schematicRefs.length === 0) return "";
+    const acFilter = state.aircraftFilter;
+    const filtered = schematicRefs.filter((r) => {
+      if (acFilter === "737MAX") return r[0] === "MAX";
+      if (acFilter === "737NG") return r[0] === "NG";
+      return true;
+    });
+    if (filtered.length === 0) return "";
+
+    // Group by (ac, manual, diagCode) -> list of [sheet, pdfPage]
+    const grouped = new Map();
+    for (const [ac, man, diag, sheet, pdfPage] of filtered) {
+      const k = `${ac}|${man}|${diag}`;
+      if (!grouped.has(k)) grouped.set(k, { ac, man, diag, pages: [] });
+      grouped.get(k).pages.push([sheet, pdfPage]);
+    }
+    const rows = Array.from(grouped.values());
+    const LIMIT = 8;
+
+    const rowsHtml = rows
+      .map((g, idx) => {
+        const isWdm = g.man === "W";
+        const manLabel = `${g.ac} ${isWdm ? "WDM" : "SSM"}`;
+        const manCls = isWdm ? "man-badge-wdm" : "man-badge-ssm";
+        const entry = getDiagramEntry(g.diag);
+        const acKey = g.ac === "MAX" ? "737MAX" : "737NG";
+        const pdfName = entry?.[isWdm ? "wdm" : "ssm"]?.[acKey]?.pdf || `${g.diag.slice(0, 2)}___${g.ac === "MAX" ? "027" : "049"}.PDF`;
+        const title = entry?.title || "";
+        const pageChips = g.pages
+          .slice(0, 6)
+          .map(([sh, pp]) => {
+            const copyVal = `${g.diag} | ${g.ac} ${isWdm ? "WDM" : "SSM"} ${pdfName} Sh.${sh} (p.${pp})`;
+            return `<button type="button" class="page-chip" data-copy="${escapeHtml(copyVal)}" title="Copy PDF page reference">Sh.${escapeHtml(sh)} &middot; p.${escapeHtml(pp)}</button>`;
+          })
+          .join("");
+        const morePages = g.pages.length > 6 ? `<span class="muted" style="font-size:0.72rem;">+${g.pages.length - 6}</span>` : "";
+        const extraCls = idx >= LIMIT ? " is-extra hidden" : "";
+        return `
+          <div class="schematic-ref-row${extraCls}">
+            <div class="schematic-ref-left">
+              <span class="man-badge ${manCls}">${escapeHtml(manLabel)}</span>
+              ${renderDiagramBadge(g.diag, { equip: equipCode })}
+              ${title ? `<span class="schematic-ref-title">${escapeHtml(title)}</span>` : ""}
+            </div>
+            <div class="schematic-ref-pages">${pageChips}${morePages}</div>
+          </div>`;
+      })
+      .join("");
+
+    const toggleHtml =
+      rows.length > LIMIT
+        ? `<div style="margin-top:0.55rem;"><button type="button" class="secondary-btn compact-btn" data-schematic-toggle="1" data-expanded="0" data-label-more="Show all ${rows.length} diagram entries">Show all ${rows.length} diagram entries</button></div>`
+        : "";
+
+    return `
+      <section class="schematic-locator-card" aria-label="WDM and SSM schematic page locator">
+        <div class="schematic-locator-head">
+          <h4 class="section-label">Schematic Page Locator &middot; WDM / SSM (${rows.length} diagrams &bull; ${filtered.length} pages)</h4>
+          <span class="muted" style="font-size:0.74rem;">Click diagram for full sheet map &bull; click sheet to copy PDF ref</span>
+        </div>
+        <div class="schematic-ref-list">${rowsHtml}</div>
+        ${toggleHtml}
+      </section>`;
+  }
+
+  function closeDiagramModal() {
+    el.diagramModal?.classList.add("hidden");
+  }
+
+  function openDiagramModal(code, equipCode = "") {
+    if (!el.diagramModal) return;
+    const clean = String(code || "").trim();
+    const entry = getDiagramEntry(clean);
+
+    el.diagModalKicker.textContent = entry
+      ? `ATA ${entry.ata || clean.slice(0, 2)} — ${entry.chapter || "WDM / SSM INDEX"}`
+      : "WDM / SSM DIAGRAM PAGE LOCATOR";
+    el.diagModalTitle.textContent = entry?.title ? `${clean} — ${entry.title}` : clean;
+    el.diagModalSubtitle.textContent = entry?.section
+      ? `Section ${entry.section} • Boeing 737-8 MAX (Rev 027) & 737-800 NG (Rev 049)`
+      : "Indexed from Boeing 737-8 MAX (Rev 027) & 737-800 NG (Rev 049) WDM / SSM PDFs";
+
+    // Check whether active equipment has exact page hits on this diagram
+    const eqRefs = equipCode ? collectActiveEquipRefs(equipCode).filter((r) => r[2] === clean) : [];
+    const hitKeySet = new Set(eqRefs.map((r) => `${r[0]}|${r[1]}|${r[4]}`));
+
+    const blocks = [];
+    if (equipCode && eqRefs.length > 0) {
+      const hitSummary = eqRefs
+        .slice(0, 10)
+        .map(([ac, man, , sh, pp]) => `${ac} ${man === "W" ? "WDM" : "SSM"} Sh.${sh} (p.${pp})`)
+        .join(" • ");
+      blocks.push(`
+        <div class="diag-modal-context">
+          <strong>&#9733; ${escapeHtml(equipCode)} appears on ${eqRefs.length} page${eqRefs.length > 1 ? "s" : ""} of ${escapeHtml(clean)}:</strong>
+          <div class="mono-val" style="margin-top:0.25rem;font-size:0.75rem;">${escapeHtml(hitSummary)}${eqRefs.length > 10 ? ` (+${eqRefs.length - 10} more)` : ""}</div>
+        </div>`);
+    }
+
+    if (!entry) {
+      blocks.push(`
+        <div class="diag-manual-group">
+          <p class="muted" style="margin:0;">
+            ${
+              state.diagramIndex
+                ? `Diagram <code>${escapeHtml(clean)}</code> was not found in the indexed ATA 21–80 WDM/SSM packages (it may belong to Chapter 91 charts or another revision).`
+                : "Diagram index is not loaded yet. If running locally, ensure <code>app/data/diagram-index.json</code> is present or sync with Supabase."
+            }
+          </p>
+        </div>`);
+    } else {
+      const specs = [
+        { ac: "737MAX", acShort: "MAX", man: "wdm", manShort: "W", label: "737-8 MAX WDM", doc: "D280AM1165 Rev 027" },
+        { ac: "737MAX", acShort: "MAX", man: "ssm", manShort: "S", label: "737-8 MAX SSM", doc: "D280AM1665 Rev 027" },
+        { ac: "737NG", acShort: "NG", man: "wdm", manShort: "W", label: "737-800 NG WDM", doc: "D280A312 Rev 049" },
+        { ac: "737NG", acShort: "NG", man: "ssm", manShort: "S", label: "737-800 NG SSM", doc: "D280A412 Rev 049" },
+      ];
+      for (const sp of specs) {
+        const slot = entry[sp.man]?.[sp.ac];
+        if (!slot || !Array.isArray(slot.pages) || slot.pages.length === 0) continue;
+        const badgeCls = sp.man === "wdm" ? "man-badge-wdm" : "man-badge-ssm";
+        const chips = slot.pages
+          .map(([sh, pp]) => {
+            const isHit = hitKeySet.has(`${sp.acShort}|${sp.manShort}|${pp}`);
+            const copyVal = `${clean} | ${sp.label} (${sp.doc}) ${slot.pdf} Sh.${sh} (PDF p.${pp})`;
+            return `<button type="button" class="page-chip${isHit ? " is-hit" : ""}" data-copy="${escapeHtml(copyVal)}" title="${isHit ? `${escapeHtml(equipCode)} found on this page — ` : ""}Click to copy PDF page reference">${isHit ? "&#9733; " : ""}Sh.${escapeHtml(sh)} &middot; p.${escapeHtml(pp)}</button>`;
+          })
+          .join("");
+        blocks.push(`
+          <div class="diag-manual-group">
+            <div class="diag-manual-group-head">
+              <div class="diag-manual-group-title">
+                <span class="man-badge ${badgeCls}">${escapeHtml(sp.man.toUpperCase())}</span>
+                <span>${escapeHtml(sp.label)}</span>
+              </div>
+              <span class="diag-pdf-meta">${escapeHtml(sp.doc)} &bull; ${escapeHtml(slot.pdf)} (${slot.pages.length} sh)</span>
+            </div>
+            <div class="diag-sheets-grid">${chips}</div>
+          </div>`);
+      }
+    }
+
+    el.diagModalBody.innerHTML = blocks.join("");
+    el.diagramModal.classList.remove("hidden");
+  }
+
+  window.B737DiagramIndex = {
+    get: getDiagramEntry,
+    renderBadge: renderDiagramBadge,
+    renderBadgesFromText: renderDiagramBadgesFromText,
+    openModal: openDiagramModal,
+  };
+
+  /* ========================================================================
      SPLIT DATABASE: on-demand connector detail chunks + offline warm-up
      ======================================================================== */
   const chunkPromises = new Map();
 
   function setDatabase(db) {
     state.db = db;
+    if (db?.diagramIndex) setDiagramIndex(db.diagramIndex);
     chunkPromises.clear();
     state.connById = new Map((db.connectors || []).map((c) => [c.id, c]));
   }

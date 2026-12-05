@@ -551,6 +551,18 @@
     return bridge ? bridge.copyableCell(v, allow) : `<code>${esc(v || "—")}</code>`;
   }
 
+  function diagCell(v, showTitle = false) {
+    if (!v || v === "—") return `<span class="mono-val">—</span>`;
+    if (window.B737DiagramIndex) {
+      const s = String(v).trim();
+      if (/^\d{2}-\d{2}-\d{2}$/.test(s)) {
+        return window.B737DiagramIndex.renderBadge(s, { showTitle });
+      }
+      return window.B737DiagramIndex.renderBadgesFromText(s, { showTitle });
+    }
+    return copyCell(v);
+  }
+
   function kindBadge(kind) {
     const km = KIND_META[kind] || { short: String(kind || "WDM").toUpperCase(), badge: "badge-neutral" };
     return `<span class="badge ${km.badge}">${esc(km.short)}</span>`;
@@ -1385,7 +1397,7 @@
           <div class="spec-item"><span class="spec-label">Gauge (AWG) / Color</span><span class="mono-val">${esc(displayAwg || "—")} / ${esc(rec.color || "Std")}</span></div>
           <div class="spec-item"><span class="spec-label">Wire Type (TY) / Family (FA)</span><span class="mono-val">${esc(rec.wire_type || "—")} / ${esc(rec.family || "—")}</span></div>
           <div class="spec-item"><span class="spec-label">Length (FT-IN)</span><span class="mono-val">${esc(rec.length_ft_in || "—")}</span></div>
-          <div class="spec-item"><span class="spec-label">WDM Diagram</span>${copyCell(rec.diagram)}</div>
+          <div class="spec-item"><span class="spec-label">WDM Diagram</span>${diagCell(rec.diagram, true)}</div>
           <div class="spec-item"><span class="spec-label">Effectivity (${esc(rec.aircraft || "737")})</span><span class="mono-val">${esc(rec.effectivity || "—")}</span></div>
         </div>
 
@@ -1410,7 +1422,7 @@
                       <td class="mono-val">${esc(f.length_ft_in || "—")}</td>
                       <td class="mono-val">${esc(f.from_equip || "—")} (${esc(f.from_term || "—")})</td>
                       <td class="mono-val">${esc(f.to_equip || "—")} (${esc(f.to_term || "—")})</td>
-                      <td class="mono-val">${esc(f.diagram || "—")}</td>
+                      <td>${diagCell(f.diagram)}</td>
                       <td class="mono-val">${esc(f.effectivity || "—")}</td>
                     </tr>`;
                     })
@@ -1453,7 +1465,7 @@
                         <div>${esc(s.to_equip || "—")} (${esc(s.to_term || "—")})</div>
                         ${s.to_type ? `<div class="wdm-var-tt">TT ${esc(s.to_type)}${tPn ? `: <strong>${esc(tPn)}</strong>` : ""}</div>` : ""}
                       </td>
-                      <td class="mono-val">${esc(s.diagram || "—")}</td>
+                      <td>${diagCell(s.diagram)}</td>
                       <td class="mono-val">${esc(s.effectivity || "—")}</td>
                     </tr>`;
                     })
@@ -1593,7 +1605,7 @@
                     <td class="mono-val"><strong>${esc(e.grid)}</strong></td>
                     <td>${copyCell(e.cbNo)}</td>
                     <td>${esc(e.name)}</td>
-                    <td>${copyCell(e.diagram)}</td>
+                    <td>${diagCell(e.diagram)}</td>
                     <td class="mono-val">${esc(e.effectivity || "—")}</td>
                   </tr>`
                   )
@@ -1644,7 +1656,7 @@
           <div class="spec-item"><span class="spec-label">Part Number</span>${copyCell(rec.part_number)}</div>
           <div class="spec-item"><span class="spec-label">Location (Sta / WL / BL)</span>${copyCell(rec.location)}</div>
           <div class="spec-item"><span class="spec-label">WDM Ch. 91 Chart Ref</span><span class="mono-val">${esc(rec.chart_ref || km.section)}</span></div>
-          ${rec.diagram ? `<div class="spec-item"><span class="spec-label">Diagrams</span>${copyCell(rec.diagram)}</div>` : ""}
+          ${rec.diagram ? `<div class="spec-item"><span class="spec-label">Diagrams</span>${diagCell(rec.diagram)}</div>` : ""}
           ${rec.effectivity ? `<div class="spec-item"><span class="spec-label">Effectivity</span><span class="mono-val">${esc(rec.effectivity)}</span></div>` : ""}
           ${p.maxPositions ? `<div class="spec-item"><span class="spec-label">Max Positions</span><span class="mono-val">${esc(p.maxPositions)}</span></div>` : ""}
           ${p.panelDesc ? `<div class="spec-item"><span class="spec-label">Panel Description</span><span>${esc(p.panelDesc)}</span></div>` : ""}
@@ -1693,7 +1705,7 @@
                     <td>${linkToken(r.bundle, "bundle")}</td>
                     <td>${r.wireNo ? linkToken(fullW, "wire", r.wireNo) : "—"}</td>
                     <td class="mono-val">${esc(normalizeAwg(r.gauge) || "—")}</td>
-                    <td class="mono-val">${esc(r.diagram || "—")}</td>
+                    <td>${diagCell(r.diagram)}</td>
                     <td class="mono-val">${esc(r.effectivity || "—")}</td>
                   </tr>`;
                 })

@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
-  <link rel="stylesheet" href="style.css?v=13" />
+  <link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body>
   <!-- Mandatory Persistent Aviation Safety Disclaimer -->
@@ -431,11 +431,29 @@
     </div>
   </div>
 
+  <!-- WDM / SSM DIAGRAM & PAGE LOCATOR MODAL -->
+  <div id="diagram-modal" class="auth-gate diag-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="diag-modal-title">
+    <div class="auth-card diag-modal-card">
+      <div class="diag-modal-head">
+        <div>
+          <span class="visual-kicker" id="diag-modal-kicker">WDM / SSM DIAGRAM PAGE LOCATOR</span>
+          <h2 id="diag-modal-title" class="diag-modal-title">—</h2>
+          <p id="diag-modal-subtitle" class="diag-modal-subtitle"></p>
+        </div>
+        <button type="button" id="diag-modal-close" class="secondary-btn compact-btn" aria-label="Close diagram locator">Close (Esc)</button>
+      </div>
+      <div id="diag-modal-body" class="diag-modal-body"></div>
+      <p class="auth-footnote diag-modal-foot">
+        Lightweight TOC &amp; page-index locator (zero embedded PDF bloat). Verify current Boeing WDM / SSM revision before aircraft work.
+      </p>
+    </div>
+  </div>
+
   <!-- COPY TOAST -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
-  <script src="wdm-explorer.js?v=3"></script>
-  <script src="app.js?v=16"></script>
+  <script src="wdm-explorer.js?v=4"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
