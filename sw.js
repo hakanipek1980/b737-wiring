@@ -1,5 +1,5 @@
 /* B737NG / 737MAX Wiring Reference — Offline Hangar Service Worker (PWA + Supabase) */
-const CACHE_NAME = "b737-wiring-pwa-v21";
+const CACHE_NAME = "b737-wiring-pwa-v22";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -54,6 +54,9 @@ self.addEventListener("fetch", (event) => {
 
   // Never intercept Supabase API traffic (handled by app + IndexedDB cache)
   if (url.origin !== self.location.origin) return;
+
+  // Leave the separate SRM Damage Assessment entry (/b737-wiring/srm/) untouched by this SW
+  if (url.pathname.includes("/srm/") || url.pathname.endsWith("/srm")) return;
 
   // Never cache local-only single-file bundles
   if (url.pathname.endsWith("/wiring-db.json") || url.pathname.endsWith("/wiring-db.offline.js")) {
